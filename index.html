@@ -888,6 +888,7 @@ function load() {
   const lines = S.doc ? (S.only ? parts().filter((p) => p.getAttribute("id") === S.only) : parts()).reduce((a, p) => a + staves(p), 0) : 0, key = [S.only, F.p, F.land, F.size, lines].join();
   let again = null;
   const go = (sc2) => {
+    sc2 = Math.round(sc2 * 1e4) / 1e4;
     const W = Math.round(w / sc2), H = Math.round(h2 / sc2), M = Math.min(500, Math.round(PAPER[F.p][2] / sc2));
     S.fit = sc2;
     S.svg = {};
@@ -949,17 +950,39 @@ function checkFit() {
     setTimeout(checkFit, 30);
     return;
   }
-  S.unchecked = 0;
-  const x = tooBig([...Array(S.pages).keys()].map((i) => i + 1), ...S.box);
-  if (x > 1.004) {
-    S.fit = Math.max(0.15, S.fit / x * 0.985);
+  if (narrow()) {
     const m = $("main"), top = m.scrollTop;
-    load();
+    S.unchecked = 1;
     draw();
     m.scrollTop = top;
+    setTimeout(checkFit, 400);
+    return;
   }
+  S.unchecked = 0;
   fitOf(S.fitKey, S.fit);
   planSheets();
+}
+function narrow() {
+  const x = tooBig([...Array(S.pages).keys()].map((i) => i + 1), ...S.box);
+  if (!(x > 1.004) || S.fit <= 0.15) return false;
+  smaller(x);
+  return true;
+}
+function smaller(x) {
+  const n = S.pages + " Seiten. ", was = shrunk();
+  S.fit = Math.max(0.15, S.fit / x * 0.985);
+  load();
+  const m = $("msg");
+  if (m && m.textContent.startsWith(n)) m.textContent = S.pages + " Seiten. " + shrunk() + m.textContent.slice(n.length).replace(was, "");
+}
+function finishFit() {
+  if (!S.unchecked) return;
+  let k = 0;
+  while (k < 8 && narrow()) k++;
+  S.unchecked = 0;
+  fitOf(S.fitKey, S.fit);
+  if (k) draw();
+  setTimeout(planSheets, 400);
 }
 function fitOf(key, v) {
   if (!S.doc || S.only) return 0;
@@ -1037,8 +1060,7 @@ function fill(d) {
       s.cut = true;
       delete S.svg[+d.dataset.n];
     } else if (x > 1.004) {
-      S.fit = Math.max(0.15, S.fit / x * 0.985);
-      load();
+      smaller(x);
       draw();
       const q = $("pages").children[+d.dataset.n - 1];
       if (q) fill(q);
@@ -2593,7 +2615,7 @@ function whole() {
   m.scrollTop = top;
 }
 async function allPages() {
-  if (S.sheets) {
+  if (S.sheets || S.unchecked) {
     say("Das ganze St\xFCck wird gesetzt \u2026");
     await tick();
   }
@@ -7792,6 +7814,7 @@ function printParts(ps) {
 }
 const fillAll = () => {
   whole();
+  finishFit();
   S.all = true;
   let f;
   do {
@@ -8737,7 +8760,7 @@ async function offerPdf(make) {
   }
 }
 const viewToPdf = () => offerPdf(async () => {
-  fillAll();
+  await allPages();
   const part = S.only && parts().find((p) => p.getAttribute('id') === S.only);
   const svgs = [...$('pages').children].map((page) => page.querySelector('svg').cloneNode(true));
   S.all = false;
