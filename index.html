@@ -66,7 +66,7 @@ footer.err{background:#fbe6e6;color:#7d1420}
 .pop.wide{columns:2;column-gap:10px;min-width:520px}.pop.wide p{column-span:all}
 .context{position:fixed;z-index:8;min-width:190px}
 body{-webkit-user-select:none;user-select:none}input,textarea{-webkit-user-select:text;user-select:text}
-.page g.pgHead,.page g.label,.page g.labelAbbr{cursor:pointer}
+.page g.pgHead,.page .part-title,.page g.label,.page g.labelAbbr{cursor:pointer}
 .pop button{display:flex;justify-content:space-between;width:100%;border:0;border-radius:5px;padding:5px 10px;min-height:28px;text-align:left;white-space:nowrap}
 .pop button:hover:not(:disabled),.pop button:focus{background:#eeebe4}
 .pop kbd{font:inherit;color:var(--mut);margin-left:26px}
@@ -850,6 +850,15 @@ function layout(d, br, h2, M, setNotes) {
   S.tk.setOptions({ pageHeight: h2, breaks: "encoded" });
   setNotes(out());
 }
+function unnamed(d) {
+  if (d !== S.doc) d.querySelectorAll("part-list > score-part").forEach((s) => {
+    ["part-name", "part-abbreviation"].forEach((n) => kids(s, n).forEach((e) => {
+      e.textContent = "";
+    }));
+    ["part-name-display", "part-abbreviation-display"].forEach((n) => kids(s, n).forEach((e) => e.remove()));
+  });
+  return d;
+}
 function load() {
   S.sign = null;
   if (S.doc) tagSigns(S.doc);
@@ -866,7 +875,7 @@ function load() {
     S.svg = {};
     S.box = [W, H, M];
     S.tk.setOptions({ ...OPT, pageWidth: W, pageHeight: H, pageMarginTop: M, pageMarginBottom: M, pageMarginLeft: M, pageMarginRight: M, unit: S.only ? 8.5 : 7, inputFrom: S.doc ? "xml" : S.raw[1] });
-    if (S.doc) layout(viewDoc(S.only, S.multi), breaksOf(S.only), H, M, setNotes);
+    if (S.doc) layout(S.only ? unnamed(viewDoc(S.only, S.multi)) : viewDoc(null), breaksOf(S.only), H, M, setNotes);
     else setNotes(S.raw[0]);
     S.pages = S.tk.getPageCount();
     if (!S.pages) throw new Error("Die Datei enth\xE4lt keine Noten.");
@@ -897,7 +906,7 @@ function page(i, label) {
     svg = svg.replace(/<\/svg>\s*$/, () => "<text " + a + ' fill="#000">' + e.innerHTML + "</text></svg>");
   };
   if (!label && S.concert && transposing()) add("Klingend", 'x="' + S.box[2] + '" y="' + (S.box[2] - 5) + '" style="font:italic 36px Times,serif"');
-  add(label, 'x="' + S.box[2] + '" y="' + (S.box[2] - 5) + '" style="font:bold 52px Times,serif"');
+  add(label, 'class="part-title" x="' + S.box[2] + '" y="' + (S.box[2] - 5) + '" style="font:bold 52px Times,serif"');
   if (S.only || !S.doc.querySelector("score-partwise > credit")) add(META()[1], 'x="' + (S.box[0] - S.box[2]) + '" y="' + (S.box[2] + 50) + '" text-anchor="end" style="font:36px Times,serif"');
   return svg;
 }
@@ -4672,6 +4681,11 @@ function editAt(e) {
     D.meta();
     return true;
   }
+  if (S.only && e.target.closest(".part-title")) {
+    select(kid(kids(parts().find((p) => p.getAttribute("id") === S.only), "measure").find((m) => kid(m, "note")), "note").getAttribute("id"));
+    D.ren();
+    return true;
+  }
   const l = e.target.closest("g.label,g.labelAbbr");
   if (!l) return false;
   const y = ((r) => (r.top + r.bottom) / 2)(l.getBoundingClientRect()), g = l.closest("g.system");
@@ -7476,7 +7490,7 @@ $("pages").onclick = (e) => {
     return;
   }
   if (!id && selectBar(e.clientX, e.clientY, e.shiftKey)) return;
-  if (!id && e.target.closest("g.pgHead,g.label,g.labelAbbr")) {
+  if (!id && e.target.closest("g.pgHead,.part-title,g.label,g.labelAbbr")) {
     select(null);
     say("Doppelklick \xE4ndert " + (e.target.closest("g.pgHead") ? "Titel und Komponist." : "den Namen der Stimme."));
     return;
