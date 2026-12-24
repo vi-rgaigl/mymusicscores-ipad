@@ -8,8 +8,8 @@
 <meta name="apple-mobile-web-app-title" content="MyMusicScores">
 <meta name="theme-color" content="#fbfaf7">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icon-180.png">
-<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="symbol-180.png">
+<link rel="icon" href="symbol-192.png">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>MyMusicScores</title>
 <style>
@@ -91,6 +91,7 @@ body.input .page{cursor:crosshair}
 .box li{display:flex;justify-content:space-between;align-items:center;padding:3px 4px 3px 10px;border-bottom:1px solid var(--line)}
 .box li:last-child{border:0}
 .box .photos label{display:flex;align-items:center;margin:4px 0;min-width:0}.box .photos img{width:46px;height:60px;object-fit:cover;background:#eee;margin-right:10px}.box .photos span{overflow:hidden;text-overflow:ellipsis}
+.box .library{max-height:52vh}.box .library li{padding:0}.box .library button{display:block;width:100%;border:0;border-radius:0;text-align:left;padding:6px 10px;background:none}.box .library button:hover,.box .library button:focus{background:#eeebe4}.box .library b,.box .library span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.box .library span{color:var(--mut);font-size:.9em}.box input[type=search]{width:100%;box-sizing:border-box}
 .box .folder{margin:14px 0}.box .folder p{margin:2px 0}.box .folder code{display:block;font:inherit;word-break:break-all;margin:4px 0}.box .folder button{margin:0 6px 0 0}
 .box .err{color:#7d1420;min-height:1.4em;margin:6px 0 0}
 .box .btns{margin-top:12px;display:flex;flex-wrap:wrap}.box .btns button{margin:0 6px 6px 0}
@@ -175,7 +176,7 @@ input[type=range] { height: 34px; }
 </header>
 <div id="work">
 <main id="main" tabindex="-1">
- <div id="start"><h1>MyMusicScores</h1><p>Lege eine neue Partitur an, oder zieh eine Notendatei in dieses Fenster. Originaldateien bleiben unverändert, und nichts wird ins Internet übertragen.</p><button class="main" id="new2">Neue Partitur</button> <button id="open2">Datei öffnen</button> <button id="scan0" hidden>Scan erkennen</button><p id="restore" hidden><button id="restore2">Letzte Bearbeitung wiederherstellen</button></p><p>MusicXML, MuseScore, MIDI, Guitar Pro, MEI, ABC und PDF</p></div>
+ <div id="start"><h1>MyMusicScores</h1><p>Lege eine neue Partitur an, oder zieh eine Notendatei in dieses Fenster. Originaldateien bleiben unverändert, und nichts wird ins Internet übertragen.</p><button class="main" id="new2">Neue Partitur</button> <button id="open2">Datei öffnen</button> <button id="lib2" hidden>Notenbestand</button> <button id="scan0" hidden>Scan erkennen</button><p id="restore" hidden><button id="restore2">Letzte Bearbeitung wiederherstellen</button></p><p>MusicXML, MuseScore, MIDI, Guitar Pro, MEI, ABC und PDF</p></div>
  <div id="pages"></div>
 </main>
 <aside id="scanview" aria-label="Scan" hidden></aside>
@@ -536,9 +537,15 @@ function systems(svg, H) {
   });
 }
 function tooBig(pages, W, H, M) {
-  let r = 0;
-  for (const n of pages) for (const s of systems(S.svg[n] || (S.svg[n] = S.tk.renderToSVG(n)), H)) r = Math.max(r, s[2] / (H - 2 * M), s[3] / (W - 1.5 * M));
-  return r;
+  return Math.max(...filled(pages, W, H, M));
+}
+function filled(pages, W, H, M) {
+  let a = 0, b = 0;
+  for (const n of pages) for (const s of systems(S.svg[n] || (S.svg[n] = S.tk.renderToSVG(n)), H)) {
+    a = Math.max(a, s[2] / (H - 2 * M));
+    b = Math.max(b, s[3] / (W - 1.5 * M));
+  }
+  return [a, b];
 }
 function viewDoc(pid, multi) {
   if (!pid) return S.concert && transposing() ? concertDoc() : S.doc;
@@ -644,7 +651,7 @@ function concertDoc() {
         c.setAttribute("data-e", "1");
       } else if (c.localName === "harmony") moveChord(c, df);
     }
-    ms.forEach(accidentals);
+    allAccidentals(ms);
   }
   return d;
 }
@@ -817,16 +824,17 @@ function layout(d, br, h2, M, setNotes) {
   }));
   if (!own.length) {
     setNotes(out());
-    return;
+    return { breaks: "auto" };
   }
   const ms = kids(d.querySelector("score-partwise > part"), "measure");
   dropPrints(d);
   own.forEach((i) => ms[i] && putPrint(ms[i], "zeile"));
   const pages = own.filter((i) => br[i] === "seite" && ms[i]);
-  S.tk.setOptions({ breaks: "smart", breaksSmartSb: 0 });
+  const smart = { breaks: "smart", breaksSmartSb: 0 };
+  S.tk.setOptions(smart);
   if (!pages.length) {
     setNotes(out());
-    return;
+    return smart;
   }
   ms.forEach((m, i) => m.setAttribute("id", "mt" + i));
   S.tk.setOptions({ pageHeight: 6e4 });
@@ -852,6 +860,7 @@ function layout(d, br, h2, M, setNotes) {
   });
   S.tk.setOptions({ pageHeight: h2, breaks: "encoded" });
   setNotes(out());
+  return null;
 }
 function unnamed(d) {
   if (d !== S.doc) d.querySelectorAll("part-list > score-part").forEach((s) => {
@@ -872,13 +881,17 @@ function load() {
     if (!S.tk.loadData(x)) throw new Error("Die Noten konnten nicht gesetzt werden.");
   };
   const lines = S.doc ? (S.only ? parts().filter((p) => p.getAttribute("id") === S.only) : parts()).reduce((a, p) => a + staves(p), 0) : 0, key = [S.only, F.p, F.land, F.size, lines].join();
+  let again = null;
   const go = (sc2) => {
     const W = Math.round(w / sc2), H = Math.round(h2 / sc2), M = Math.min(500, Math.round(PAPER[F.p][2] / sc2));
     S.fit = sc2;
     S.svg = {};
     S.box = [W, H, M];
     S.tk.setOptions({ ...OPT, pageWidth: W, pageHeight: H, pageMarginTop: M, pageMarginBottom: M, pageMarginLeft: M, pageMarginRight: M, unit: S.only ? 8.5 : 7, inputFrom: S.doc ? "xml" : S.raw[1] });
-    if (S.doc) layout(S.only ? unnamed(viewDoc(S.only, S.multi)) : viewDoc(null), breaksOf(S.only), H, M, setNotes);
+    if (again) {
+      S.tk.setOptions(again);
+      S.tk.redoLayout();
+    } else if (S.doc) again = layout(S.only ? unnamed(viewDoc(S.only, S.multi)) : viewDoc(null), breaksOf(S.only), H, M, setNotes);
     else setNotes(S.raw[0]);
     S.pages = S.tk.getPageCount();
     if (!S.pages) throw new Error("Die Datei enth\xE4lt keine Noten.");
@@ -887,17 +900,68 @@ function load() {
     go(S.fit);
     return;
   }
-  let sc = want;
+  const old = S.doc && fitOf(key);
+  let sc = Math.min(want, old || Math.max(0.15, h2 * 0.93 / (lines * 150 || 1)));
   go(sc);
-  if (!lines || lines * 300 > h2 / sc) for (let k = 0; k < 7; k++) {
-    const all = [...Array(S.pages).keys()].map((x2) => x2 + 1), some = k < 1 && S.pages > 4;
-    const x = tooBig(some ? [1, Math.ceil(S.pages / 2)] : all, ...S.box);
+  S.unchecked = 0;
+  if (old) S.unchecked = 1;
+  else if (!lines || lines * 300 > h2 / sc) for (let k = 0, grown = false; k < 8; k++) {
+    const n = S.pages, few = n > 4 && (k < 2 || n > LONG), [a, b] = filled(few ? [.../* @__PURE__ */ new Set([1, n >> 2, n >> 1, 3 * n >> 2])].filter(Boolean) : [...Array(n).keys()].map((x2) => x2 + 1), ...S.box), x = Math.max(a, b);
     if (x > 1) {
       sc = Math.max(0.15, sc / x * 0.985);
       go(sc);
-    } else if (!some) break;
+    } else if (!grown && sc < want && a < 0.96) {
+      grown = true;
+      sc = Math.min(want, sc / a * 0.985);
+      go(sc);
+    } else if (!few) break;
+    else if (n > LONG) {
+      S.unchecked = 1;
+      break;
+    }
   }
   S.fitKey = key;
+  if (S.unchecked) setTimeout(checkFit, 400);
+}
+const LONG = 8;
+function checkFit() {
+  const n = S.unchecked;
+  if (!n) return;
+  if (S.play || pull) {
+    setTimeout(checkFit, 1e3);
+    return;
+  }
+  if (n <= S.pages) {
+    tooBig([n], ...S.box);
+    S.unchecked = n + 1;
+    setTimeout(checkFit, 30);
+    return;
+  }
+  S.unchecked = 0;
+  const x = tooBig([...Array(S.pages).keys()].map((i) => i + 1), ...S.box);
+  if (x > 1.004) {
+    S.fit = Math.max(0.15, S.fit / x * 0.985);
+    const m = $("main"), top = m.scrollTop;
+    load();
+    draw();
+    m.scrollTop = top;
+  }
+  fitOf(S.fitKey, S.fit);
+}
+function fitOf(key, v) {
+  if (!S.doc || S.only) return 0;
+  try {
+    const all = JSON.parse(localStorage.getItem("noten-groesse") || "{}"), k = [key, parts()[0].children.length, S.doc.getElementsByTagName("note").length].join();
+    if (!v) return all[k] || 0;
+    if (S.pages <= LONG) return 0;
+    delete all[k];
+    all[k] = Math.round(v * 1e4) / 1e4;
+    const l = Object.keys(all);
+    if (l.length > 300) delete all[l[0]];
+    localStorage.setItem("noten-groesse", JSON.stringify(all));
+  } catch (e) {
+  }
+  return 0;
 }
 function page(i, label) {
   let svg = S.svg[i] || (S.svg[i] = S.tk.renderToSVG(i));
@@ -1212,22 +1276,20 @@ function segnoSigns(doc) {
   }
 }
 function context(measure) {
-  const c = { div: 48, fifths: 0, beats: 4, type: 4 };
-  for (const m of kids(measure.parentNode, "measure")) {
-    for (const a of kids(m, "attributes")) {
-      const d = txt(a, "divisions");
-      if (d) c.div = +d;
-      const k = kid(a, "key");
-      if (k && txt(k, "fifths") != null) c.fifths = +txt(k, "fifths");
-      const t = kid(a, "time");
-      if (t && txt(t, "beats")) {
-        c.beats = txt(t, "beats").split("+").reduce((x, y) => x + +y, 0);
-        c.type = +txt(t, "beat-type");
-      }
+  let div = null, fifths = null, beats = null, type = null;
+  for (let m = measure; m && (div === null || fifths === null || beats === null); m = m.previousElementSibling) if (m.localName === "measure") for (let a = m.lastElementChild; a; a = a.previousElementSibling) {
+    if (a.localName !== "attributes") continue;
+    const d = txt(a, "divisions");
+    if (d && div === null) div = +d;
+    const k = kid(a, "key");
+    if (fifths === null && k && txt(k, "fifths") != null) fifths = +txt(k, "fifths");
+    const t = kid(a, "time");
+    if (beats === null && t && txt(t, "beats")) {
+      beats = txt(t, "beats").split("+").reduce((x, y) => x + +y, 0);
+      type = +txt(t, "beat-type");
     }
-    if (m === measure) break;
   }
-  return c;
+  return { div: div === null ? 48 : div, fifths: fifths || 0, beats: beats === null ? 4 : beats, type: type === null ? 4 : type };
 }
 function group(n) {
   while (isChord(n)) {
@@ -1400,8 +1462,9 @@ function beam(m, v) {
 const STEP = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }, SHARPS = "FCGDAEB", ACC = { "-2": "flat-flat", "-1": "flat", 0: "natural", 1: "sharp", 2: "double-sharp" };
 const keyAlter = (f, s) => f > 0 ? +(SHARPS.indexOf(s) < f) : f < 0 ? -(SHARPS.indexOf(s) >= 7 + f) : 0;
 const midi = (p) => 12 * (+txt(p, "octave") + 1) + STEP[txt(p, "step")] + +(txt(p, "alter") || 0);
-function accidentals(m) {
-  const { fifths } = context(m), st = {};
+const accidentals = (m) => accidentalsIn(m, context(m).fifths);
+function accidentalsIn(m, fifths) {
+  const st = {};
   for (const [n] of onsets(m).map((x, i) => [...x, i]).sort((a, b) => a[1] - b[1] || a[2] - b[2])) {
     const p = kid(n, "pitch");
     if (!p) continue;
@@ -1413,6 +1476,16 @@ function accidentals(m) {
     if (!tied || old) st[k] = al;
   }
   m.querySelectorAll("note[data-e]").forEach((n) => n.removeAttribute("data-e"));
+}
+function allAccidentals(ms) {
+  let f = 0;
+  for (const m of ms) {
+    for (const a of kids(m, "attributes")) {
+      const k = kid(a, "key");
+      if (k && txt(k, "fifths") != null) f = +txt(k, "fifths");
+    }
+    accidentalsIn(m, f);
+  }
 }
 function setPitch(n, step2, alter, oct) {
   if (oct < 0 || oct > 9) throw new Error("Weiter geht es in dieser Richtung nicht.");
@@ -1531,8 +1604,11 @@ function describe() {
   const [st, a, o] = p ? heard(n) : ["", 0, 0];
   say("Takt " + m.getAttribute("number") + (voiceNo(n) > 1 ? ", " + ["zweite", "dritte", "vierte"][voiceNo(n) - 2] + " Stimme: " : ": ") + (p ? (DE[st] || st) + (a > 0 ? "\u266F".repeat(a) : "\u266D".repeat(-a)) + o : isRest(n) ? "Pause" : (drumOf(n) || [0, "Schlagzeug"])[1]) + ", " + d + (isPerc(n.closest("part")) ? ". Schlagzeug: Kn\xF6pfe oder ihre Buchstaben, mit Umschalttaste gleichzeitig." : S.input ? ". Noteneingabe: C bis A, H oder 0 f\xFCr Pause." : ". Tasten C bis A und H setzen die Tonh\xF6he, mit Umschalttaste als Akkordton."));
 }
-const parts = () => [...S.doc.querySelectorAll("score-partwise > part")];
-const scorePart = (p) => [...S.doc.querySelectorAll("part-list > score-part")].find((x) => x.getAttribute("id") === p.getAttribute("id"));
+const parts = () => S.doc.documentElement.localName === "score-partwise" ? kids(S.doc.documentElement, "part") : [];
+const scorePart = (p) => {
+  const l = kid(S.doc.documentElement, "part-list");
+  return l ? kids(l, "score-part").find((x) => x.getAttribute("id") === p.getAttribute("id")) : void 0;
+};
 const partName = (p) => {
   const i = scorePart(p);
   return i && txt(i, "part-name") || "Zeile " + (parts().indexOf(p) + 1);
@@ -4193,7 +4269,7 @@ function shiftPart(p, by, clef) {
       } else if (c.localName === "harmony") moveChord(c, df);
     }
   }
-  if (any) ms.forEach(accidentals);
+  if (any) allAccidentals(ms);
 }
 const notePI = () => [...S.doc.documentElement.childNodes].find((c) => c.nodeType === 7 && c.target === PI && c.data.startsWith("notation "));
 const notation = () => {
@@ -6043,10 +6119,13 @@ function useScan(d, i, part) {
 function scanDetails(bad, skipped = []) {
   const P = parts(), [t, c] = META(), q = S.doc.querySelector("attributes > time"), now = q ? txt(q, "beats") + "/" + txt(q, "beat-type") : "", opt = [["", "wie erkannt"], ...INS.filter((i) => !i[7] && !i[8]).map((i) => [i[0], i[0]])];
   const rows = P.map((p, i) => [{ name: "i" + i, label: "Zeile " + (i + 1) + " von oben", type: "select", options: opt }, { name: "n" + i, label: "Name", value: partName(p) }]);
+  const pick = h("select", { "aria-label": "Besetzung \xFCbernehmen" }), lines = h("label", { hidden: true }, "Besetzung \xFCbernehmen", pick);
+  let own = [];
   dialog("Erkannte Noten erg\xE4nzen", [
     h("p", null, (skipped.length ? (skipped.length === 1 ? "Auf Seite " + skipped[0] + " wurden" : "Auf den Seiten " + skipped.join(", ") + " wurden") + " keine Noten gefunden. " : "") + (bad ? (bad === 1 ? "Ein Takt geht" : bad + " Takte gehen") + " nicht auf und " + (bad === 1 ? "ist" : "sind") + " rot markiert. " : "") + "Texte liest die Erkennung nicht mit. Trag hier ein, was du brauchst. Das geht auch sp\xE4ter \xFCber \u201EStimmen\u201C, \u201EInstrumente zuordnen \u2026\u201C."),
     [{ name: "t", label: "Titel", value: t }, { name: "c", label: "Komponist", value: c }],
     { name: "z", label: "Taktart am Anfang", type: "select", options: TIMES, value: now || "4/4" },
+    lines,
     ...rows
   ], "\xDCbernehmen", (v) => edit(() => {
     meta(v.t, v.c);
@@ -6070,9 +6149,39 @@ function scanDetails(bad, skipped = []) {
           kid(s, "part-name").after(a);
         }
         a.textContent = I[1];
+      } else if (own.length && pick.value) {
+        const x = own[+pick.value].p[i], t2 = tuneOf(n);
+        if (x[0] !== n) return;
+        let a = kid(s, "part-abbreviation");
+        if (!a) {
+          a = mk("part-abbreviation");
+          kid(s, "part-name").after(a);
+        }
+        a.textContent = x[1] || n;
+        if (t2 && !t2[1]) setTune(p, t2[0]);
       }
     });
-  }, "Angaben \xFCbernommen.") !== false && (keepOpened(v.t), true));
+  }, "Angaben \xFCbernommen.") !== false && (remember(), keepOpened(v.t), true));
+  const offer = () => {
+    own = lineups(P.length);
+    pick.textContent = "";
+    pick.append(h("option", { value: "" }, "keine"), ...own.map((x, i) => h("option", { value: i }, lineupText(x))));
+    lines.hidden = !own.length;
+    suggestTexts("t", "c");
+  };
+  offer();
+  pick.onchange = () => {
+    const x = own[+pick.value];
+    if (!pick.value || !x) return;
+    x.p.forEach(([n], i) => {
+      const I = insOf(n), s = $("dlg").querySelector("[name=i" + i + "]");
+      $("dlg").querySelector("[name=n" + i + "]").value = n;
+      s.value = I && !I[7] && !I[8] ? I[0] : "";
+    });
+  };
+  if (desktop && !library.list) loadLibrary().then(() => {
+    if (lines.isConnected && !pick.value) offer();
+  });
   $("shade").classList.toggle("side", !$("scanview").hidden);
   $("dlg").querySelectorAll("select[name^=i]").forEach((s) => {
     s.onchange = () => {
@@ -6202,16 +6311,16 @@ function photoDialog(items2, run) {
     }]]
   );
 }
-const FOLDERS = [["inbox", "Scan-Eingang", "Neue PDFs und Fotos von hier werden von selbst erkannt, solange die App l\xE4uft. Die App ver\xE4ndert und l\xF6scht hier nichts."], ["ready", "Fertig f\xFCrs iPad", "Hierhin legt \u201EF\xFCrs iPad ablegen\u201C die PDFs."], ["scores", "MusicXML aus Scans", "Hier speichert die App jede erkannte Partitur zum Bearbeiten."]];
+const FOLDERS = [["inbox", "Scan-Eingang", "Neue PDFs und Fotos von hier werden von selbst erkannt, solange die App l\xE4uft. Die App ver\xE4ndert und l\xF6scht hier nichts."], ["ready", "Fertig f\xFCrs iPad", "Hierhin legt \u201EF\xFCrs iPad ablegen\u201C die PDFs."], ["scores", "MusicXML aus Scans", "Hier speichert die App jede erkannte Partitur zum Bearbeiten."], ["library", "Notenbestand", "Alle Partituren aus diesem Ordner und seinen Unterordnern findest du unter \u201EDatei\u201C, \u201ENotenbestand durchsuchen \u2026\u201C."]];
 async function folderDialog(now) {
   const f = now || await desktop.folders(), again = (p) => guardAsync(async () => folderDialog(await p()));
-  dialog("Ordner f\xFCr Scans und PDFs", FOLDERS.map(([k, t, text]) => h(
+  dialog("Ordner f\xFCr Noten, Scans und PDFs", FOLDERS.map(([k, t, text]) => h(
     "div",
     { className: "folder" },
     h("b", null, t),
     h("p", null, text),
     h("code", null, f[k] ? f[k] + (f.found[k] === false ? " (gerade nicht erreichbar)" : "") : "nicht eingerichtet"),
-    h("div", null, h("button", { type: "button", onclick: again(() => desktop.chooseFolder(k)) }, f[k] ? "\xC4ndern \u2026" : "W\xE4hlen \u2026"), f[k] ? h("button", { type: "button", onclick: () => desktop.showFolder(k) }, "\xD6ffnen") : null, f[k] && k !== "scores" ? h("button", { type: "button", onclick: again(() => desktop.forgetFolder(k)) }, "Nicht mehr benutzen") : null)
+    h("div", null, h("button", { type: "button", onclick: again(() => desktop.chooseFolder(k)) }, f[k] ? "\xC4ndern \u2026" : "W\xE4hlen \u2026"), f[k] ? h("button", { type: "button", onclick: () => desktop.showFolder(k) }, "\xD6ffnen") : null, f[k] && !["scores", "library"].includes(k) ? h("button", { type: "button", onclick: again(() => desktop.forgetFolder(k)) }, "Nicht mehr benutzen") : null)
   )), null, () => {
   });
 }
@@ -6302,6 +6411,146 @@ if (desktop && desktop.onScans) desktop.onScans((l) => {
   workInbox();
   scanBar();
 });
+const library = { list: null, busy: null };
+function loadLibrary() {
+  if (!desktop || !desktop.library) return Promise.resolve([]);
+  return library.busy || (library.busy = desktop.library().then((l) => library.list = l).catch((e) => {
+    console.error(e);
+    return library.list || [];
+  }).finally(() => {
+    library.busy = null;
+  }));
+}
+const simple = (s) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss").replace(/[´`'’]/g, "");
+const pieceOf = (x) => x.name.replace(/\.[^.]+$/, "");
+function searchLibrary(list, text) {
+  const w = simple(text).split(/\s+/).filter(Boolean);
+  if (!w.length) return list;
+  return list.map((x) => {
+    const a = simple(pieceOf(x) + " " + x.title), b = simple([x.composer, x.folder, ...x.words, ...x.parts.map((p) => p[0])].join(" "));
+    return w.every((q) => a.includes(q) || b.includes(q)) ? [w.every((q) => a.includes(q)) ? 0 : 1, x] : null;
+  }).filter(Boolean).sort((p, q) => p[0] - q[0]).map((p) => p[1]);
+}
+async function libraryDialog() {
+  const box = h("input", { type: "search", placeholder: "Titel, Komponist oder Instrument", "aria-label": "Notenbestand durchsuchen", autocomplete: "off" }), ul = h("ul", { className: "library" }), count = h("p");
+  const show2 = () => {
+    const all = library.list || [], l = searchLibrary(all, box.value);
+    ul.textContent = "";
+    l.forEach((x) => {
+      const n = x.parts.length, t = x.title && simple(x.title) !== simple(pieceOf(x)) ? x.title + " \xB7 " : "";
+      ul.append(h("li", null, h("button", { type: "button", onclick: () => openPiece(x) }, h("b", null, pieceOf(x)), h("span", null, t + (n ? n + (n === 1 ? " Stimme: " : " Stimmen: ") + x.parts.map((p) => p[0]).filter(Boolean).join(", ") : "keine Angaben zu den Stimmen")))));
+    });
+    count.textContent = library.list ? !all.length ? "In diesem Ordner liegen keine MusicXML-Dateien." : box.value.trim() ? l.length + " von " + all.length + " Partituren" : all.length + (all.length === 1 ? " Partitur" : " Partituren") : "Die Partituren werden gelesen. Beim ersten Mal dauert das etwas \u2026";
+  };
+  box.oninput = show2;
+  box.onkeydown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const b = ul.querySelector("button");
+      if (b) b.click();
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      const b = ul.querySelector("button");
+      if (b) b.focus();
+    }
+  };
+  ul.onkeydown = (e) => {
+    const li = document.activeElement.closest("li"), x = e.key === "ArrowDown" ? li.nextElementSibling : e.key === "ArrowUp" ? li.previousElementSibling : null;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      (x ? x.firstChild : e.key === "ArrowUp" ? box : li.firstChild).focus();
+    }
+  };
+  dialog("Notenbestand", [box, ul, count], null, () => {
+  }, [["Ordner \u2026", () => guardAsync(() => folderDialog())()]]);
+  show2();
+  await loadLibrary();
+  if (box.isConnected) show2();
+}
+async function openPiece(x) {
+  if (!fresh()) return;
+  S.dirty = false;
+  closeDlg();
+  say("\xD6ffne " + x.name + " \u2026");
+  try {
+    await desktop.openPiece(x.id);
+  } catch (e) {
+    console.error(e);
+    say(readable(e), true);
+  }
+}
+const recall = (k) => {
+  try {
+    const l = JSON.parse(localStorage.getItem(k));
+    return Array.isArray(l) ? l : [];
+  } catch (e) {
+    return [];
+  }
+};
+const memorise = (k, l) => {
+  try {
+    localStorage.setItem(k, JSON.stringify(l));
+  } catch (e) {
+  }
+};
+const named = (p) => p.length > 0 && p.every((x) => x[0] && !/^(\[|(stimme|zeile|part|voice|staff|musicxml part)\b)/i.test(x[0]));
+const lineup = (p) => p.map((x) => x[0]).join("|");
+function remember() {
+  const p = parts().map((x) => [partName(x), txt(scorePart(x), "part-abbreviation") || ""]), [t, c] = META();
+  if (named(p)) {
+    const l = recall("besetzungen"), old = l.find((x) => lineup(x.p) === lineup(p));
+    memorise("besetzungen", [{ p, t, n: (old ? old.n : 0) + 1 }, ...l.filter((x) => x !== old)].slice(0, 40));
+  }
+  if (c) memorise("komponisten", [c, ...recall("komponisten").filter((x) => x !== c)].slice(0, 100));
+}
+function lineups(n) {
+  const out = /* @__PURE__ */ new Map();
+  recall("besetzungen").forEach((x) => {
+    if (named(x.p)) out.set(lineup(x.p), { p: x.p, t: x.t, n: x.n + 1e4 });
+  });
+  (library.list || []).forEach((x) => {
+    if (!named(x.parts)) return;
+    const k = lineup(x.parts), o = out.get(k);
+    if (o) o.n++;
+    else out.set(k, { p: x.parts, t: pieceOf(x), n: 1 });
+  });
+  return [...out.values()].filter((x) => !n || x.p.length === n).sort((a, b) => b.n - a.n).slice(0, n ? 12 : 20);
+}
+const lineupText = (x) => {
+  const l = x.p.map((p) => p[0]), t = l.slice(0, 4).join(", ") + (l.length > 4 ? " \u2026 (" + l.length + " Stimmen)" : "");
+  return (x.t ? "\u201E" + x.t + "\u201C: " : "") + t;
+};
+const KNOWN = [[/altfl|englisch|altklar|kontrafag|basst|pauke|timpani|stabspiel|xylo|glocken|vibra|marimba|celesta|chor/i, null], [/trommel|becken|triangel|percussion|drum|schlagz|tamb|cymbal/i, "Schlagzeug"], [/picc|fl[öo]te|flute/i, "Fl\xF6te"], [/obo/i, "Oboe"], [/basskl|bass.?clar/i, "Bassklarinette in B"], [/fagott|bassoon/i, "Fagott"], [/bariton.*sax/i, "Baritonsaxophon in Es"], [/tenor.*sax/i, "Tenorsaxophon in B"], [/alt.*sax/i, "Altsaxophon in Es"], [/sopran.*sax/i, "Sopransaxophon in B"], [/tenorhorn/i, "Tenorhorn in B"], [/posaune|trombone/i, "Posaune"], [/kontrab|contrab|double bass/i, "Kontrabass"], [/tuba/i, "Tuba"], [/viola|bratsche/i, "Viola"], [/cello/i, "Violoncello"], [/violin|geige/i, "Violine"], [/klavier|piano/i, "Klavier"], [/harfe|harp/i, "Harfe"], [/orgel|organ/i, "Orgel"], [/gitarre|guitar/i, "Gitarre"], [/akkordeon/i, "Akkordeon"], [/singst|gesang|voice/i, "Singstimme"]];
+function insOf(name) {
+  const same = insByName(name.trim());
+  if (same) return same;
+  const t = tuneOf(name), semi = (I2) => (I2[4] || 0) + 12 * (I2[6] || 0);
+  const k = KNOWN.find((x) => x[0].test(name));
+  let I = k ? k[1] && insByName(k[1]) : null;
+  if (!k) {
+    const w = /klarin/i.test(name) ? /^Klarinette/ : /tromp/i.test(name) ? /^Trompete/ : /fl[üu]gelh/i.test(name) ? /^Flügelhorn/ : /\bhorn|h[öo]rner/i.test(name) ? /^Horn/ : null;
+    I = w && t ? INS.find((i) => w.test(i[0]) && semi(i) === t[0]) : null;
+  }
+  return I && (!t || t[1] || semi(I) === t[0]) ? I : null;
+}
+function insFor([name, short]) {
+  const I = insOf(name);
+  if (I) return short ? [I[0], short, ...I.slice(2)] : I;
+  const g = tuneOf(name), t = g && !g[1] ? g[0] : 0, oct = t < -11 ? -1 : 0, ch = t - 12 * oct, T = TUNES.find((x) => x[0] === t);
+  return [name, short || name.slice(0, 4) + ".", /bass|fag|pos|tuba|pauk|timp|euph|bariton|cello/i.test(name) && !t ? "F4" : "G2", 1, ch, T ? T[2] : Math.round(ch * 7 / 12), oct];
+}
+function suggest(name, list) {
+  const i = $("dlg").querySelector('[name="' + name + '"]'), l = [...new Set(list.filter(Boolean))];
+  if (!i || !l.length) return;
+  const id = "liste-" + name;
+  i.setAttribute("list", id);
+  i.setAttribute("autocomplete", "off");
+  $("dlg").append(h("datalist", { id }, ...l.slice(0, 500).map((value) => h("option", { value }))));
+}
+function suggestTexts(title, composer) {
+  suggest(title, (library.list || []).map((x) => x.title));
+  suggest(composer, [...recall("komponisten"), ...(library.list || []).map((x) => x.composer)]);
+}
 const EPS = 1e-6, FAR = 0.13;
 const xOf = (n) => n.hasAttribute("default-x") ? +n.getAttribute("default-x") : null;
 const isWholeRest = (n) => isRest(n) && (kid(n, "rest").getAttribute("measure") === "yes" || !txt(n, "type"));
@@ -6817,8 +7066,20 @@ function newScore() {
     });
     show2();
   };
+  const mine = h("optgroup", { label: "Eigene Besetzungen" });
+  let own = [];
+  const offer = () => {
+    own = lineups();
+    mine.textContent = "";
+    own.forEach((x, i) => mine.append(h("option", { value: "#" + i }, lineupText(x))));
+    if (own.length && !mine.parentNode) set2.append(mine);
+  };
+  offer();
   set2.onchange = () => {
-    if (set2.value) apply(set2.value);
+    if (set2.value[0] === "#") {
+      list = own[+set2.value.slice(1)].p.map((p) => [insFor(p), p[0]]);
+      show2();
+    } else if (set2.value) apply(set2.value);
   };
   apply("Melodie");
   const add = h("button", { type: "button", onclick: () => {
@@ -6840,10 +7101,18 @@ function newScore() {
     stop();
     show1(doc, null, (v.titel || "Ohne Titel") + ".musicxml");
     S.dirty = true;
+    if (list.length > 1) remember();
     select(S.doc.querySelector("note").getAttribute("id"));
     setInput(true);
     say("Neue Partitur. Gib Noten mit den Tasten C bis A und H ein, 0 ergibt eine Pause.");
     keep();
+  });
+  suggestTexts("titel", "komponist");
+  if (desktop && !library.list) loadLibrary().then(() => {
+    if (ul.isConnected && !set2.value) {
+      offer();
+      suggestTexts("titel", "komponist");
+    }
   });
 }
 const HEAD = '<?xml version="1.0" encoding="UTF-8"?>\n';
@@ -7178,7 +7447,7 @@ function quit() {
 }
 const E = (fn, ...a) => () => edit(() => fn(...a));
 const MENU = [
-  ["Datei", [["Neue Partitur \u2026", newScore, "", "any"], ["\xD6ffnen \u2026", () => $("file").click(), "Cmd O", "any"], ...desktop ? [["Scan oder PDF erkennen \u2026", pickScan, "", "any"]] : [], 0, ...desktop ? [["Speichern", () => save(), "Cmd S", "doc"], ["Speichern unter \u2026", () => save(true), "Cmd \u21E7 S", "doc"]] : [["Speichern als MusicXML", () => save(), "Cmd S", "doc"]], ["Einzelstimmen \u2026", partsDialog, "", "doc"], ...desktop ? [["Drucken \u2026", printView, "Cmd P", "file"], ["Als PDF sichern \u2026", savePdf, "", "file"], 0, ["PDF f\xFCrs iPad ablegen", viewToReady, "", "file"], ["Alle Einzelstimmen f\xFCrs iPad ablegen", partsToReady, "", "doc"], ["Ordner f\xFCr Scans und PDFs \u2026", () => guardAsync(() => folderDialog())(), "", "any"]] : [["Drucken oder als PDF sichern \u2026", printView, "Cmd P", "file"]], 0, ["Papierformat und Notengr\xF6\xDFe \u2026", D.paper, "", "file"], ["Titel und Komponist \u2026", D.meta, "", "doc"], 0, ["Programm beenden", quit, mac ? "Cmd Q" : "Alt F4", "any"]]],
+  ["Datei", [["Neue Partitur \u2026", newScore, "", "any"], ["\xD6ffnen \u2026", () => $("file").click(), "Cmd O", "any"], ...desktop ? [["Notenbestand durchsuchen \u2026", libraryDialog, "Cmd \u21E7 O", "any"]] : [], ...desktop ? [["Scan oder PDF erkennen \u2026", pickScan, "", "any"]] : [], 0, ...desktop ? [["Speichern", () => save(), "Cmd S", "doc"], ["Speichern unter \u2026", () => save(true), "Cmd \u21E7 S", "doc"]] : [["Speichern als MusicXML", () => save(), "Cmd S", "doc"]], ["Einzelstimmen \u2026", partsDialog, "", "doc"], ...desktop ? [["Drucken \u2026", printView, "Cmd P", "file"], ["Als PDF sichern \u2026", savePdf, "", "file"], 0, ["PDF f\xFCrs iPad ablegen", viewToReady, "", "file"], ["Alle Einzelstimmen f\xFCrs iPad ablegen", partsToReady, "", "doc"], ["Ordner f\xFCr Noten, Scans und PDFs \u2026", () => guardAsync(() => folderDialog())(), "", "any"]] : [["Drucken oder als PDF sichern \u2026", printView, "Cmd P", "file"]], 0, ["Papierformat und Notengr\xF6\xDFe \u2026", D.paper, "", "file"], ["Titel und Komponist \u2026", D.meta, "", "doc"], 0, ["Programm beenden", quit, mac ? "Cmd Q" : "Alt F4", "any"]]],
   ["Bearbeiten", [["R\xFCckg\xE4ngig", () => swap(S.undo, S.redo), "Cmd Z", "undo"], ["Wiederholen", () => swap(S.redo, S.undo), "Cmd \u21E7 Z", "redo"], 0, ["Ausschneiden", () => copy(true), "Cmd X"], ["Kopieren", () => copy(false), "Cmd C"], ["Einf\xFCgen", () => edit(paste), "Cmd V", "clip"], ["Ausgew\xE4hltes Zeichen l\xF6schen", deleteSign, "Entf", "sign"], ["Verschobenes Zeichen zur\xFCcksetzen", resetSign, "", "moved"], ["Note l\xF6schen (wird zur Pause)", E(del), "Entf"], ["Ganze Notenzeile ausw\xE4hlen", selectLine, "Cmd A", "doc"], 0, ["Transponieren \u2026", D.trans, "", "doc"]]],
   ["Noten", [["Noteneingabe", () => setInput(!S.input), "N", "doc"], 0, ["Halbton h\xF6her", E(shift, 1), "\u2191"], ["Halbton tiefer", E(shift, -1), "\u2193"], ["Oktave h\xF6her", E(shift, 12), "Cmd \u2191"], ["Oktave tiefer", E(shift, -12), "Cmd \u2193"], ["Andere Schreibweise (cis/des)", E(enharm)], 0, ["\u266F  Erh\xF6hen", E(alterTo, 1)], ["\u266D  Erniedrigen", E(alterTo, -1)], ["\u266E  Aufl\xF6sen", E(alterTo, 0)], 0, ["Haltebogen", E(tie), "T"], ["Kurzer Vorschlag", E(graceNote)], 0, ["Pause davor einschieben", E(pushIn)], ["Entfernen und aufr\xFCcken", E(takeOut), "\u21E7 Entf"], 0, ["Zweite Stimme eingeben", () => {
     setInput(true);
@@ -7359,7 +7628,8 @@ $("file").onchange = (e) => {
   e.target.value = "";
   if (f) openFile(f);
 };
-$("scan0").hidden = !desktop;
+$("lib2").hidden = $("scan0").hidden = !desktop;
+$("lib2").onclick = libraryDialog;
 $("scan0").onclick = pickScan;
 $("ipad").onclick = viewToReady;
 $("scanfile").onchange = (e) => {
@@ -7580,7 +7850,7 @@ addEventListener("keydown", (e) => {
   else if (cmd && l === "a") f = () => S.doc && selectLine();
   else if (cmd && S.pages && (k === "+" || k === "=" || k === "-")) f = () => zoom(k === "-" ? -10 : 10);
   else if (cmd && S.pages && k === "0") f = () => zoom(100 - S.zoom);
-  else if (cmd && l === "o") f = () => $("file").click();
+  else if (cmd && l === "o") f = () => e.shiftKey && desktop ? libraryDialog() : $("file").click();
   else if (cmd && l === "p") f = () => can.file() && printView();
   else if (k === " " && !e.target.matches("button") && S.pages) f = () => S.play ? stop() : start();
   else if ((k === "Delete" || k === "Backspace") && S.sign) f = deleteSign;
@@ -8015,6 +8285,30 @@ async function removePiece(record) {
   await shelf.remove(record.id);
   listPieces();
 }
+/* Zurück zur Startseite. Erst speichern, dann räumen; die Zwischenablage bleibt für das nächste Stück */
+async function closePiece() {
+  stop();
+  if (S.dirty || saveTimer) store();
+  if (!await writing && !confirm('Die letzten Änderungen ließen sich nicht speichern. Trotzdem schließen?')) return;
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  piece = null;
+  setInput(false);
+  setSpan(false);
+  if (S.obs) S.obs.disconnect();
+  Object.assign(S, { doc: null, raw: null, only: null, concert: false, sel: null, sel2: null, last: null, sign: null, undo: [], redo: [], dirty: false, pages: 0, svg: {}, fitKey: '', check: false, src: null, bad: null, name: '', fromScanApp: false, docId: ++docCount });
+  $('pages').textContent = '';
+  $('printbox').textContent = '';
+  document.body.classList.remove('parts');
+  document.title = 'MyMusicScores';
+  scanAppBar();
+  $('start').hidden = false;
+  $('main').scrollTop = 0;
+  buttons();
+  buttonsPlay();
+  say('Bereit.');
+  await listPieces();
+}
 const day = (time) => new Date(time).toLocaleString('de-DE', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 async function listPieces() {
   let records;
@@ -8061,6 +8355,60 @@ save = () => {
   storeNow();
 };
 
+/* ---------- Alle Stücke sichern und wieder einlesen ---------- */
+/* Jede App auf dem Home-Bildschirm hat eigene Stücke. Diese Datei bringt sie in eine neu hinzugefügte App oder auf ein anderes iPad. */
+const LISTING = 'stuecke.json';
+async function backupPieces() {
+  storeNow();
+  if (!await writing) return;
+  const records = await shelf.all();
+  if (!records.length) { say('Es gibt noch keine Stücke zum Sichern.', true); return; }
+  const dates = JSON.parse(localStorage.getItem('mymusicscores-pdf') || '{}');
+  const content = {};
+  const listing = records.map(({ id, name, title, changed, xml }, i) => {
+    const file = String(i + 1).padStart(2, '0') + ' ' + safe(name.replace(/\.[^.]*$/, '')) + '.musicxml';
+    content[file] = fflate.strToU8(xml);
+    return { file, id, name, title, changed, pdf: dates[id] };
+  });
+  content[LISTING] = fflate.strToU8(JSON.stringify(listing));
+  const backup = new File([fflate.zipSync(content)], today() + ' MyMusicScores alle Stücke.zip', { type: 'application/zip' });
+  dialog('Alle Stücke sichern', [
+    h('p', null, (records.length === 1 ? 'Ein Stück ist' : records.length + ' Stücke sind') + ' in einer Datei zusammengefasst. Wähle nach „Weitergeben …“ am besten „In Dateien sichern“. „Datei“, „Öffnen …“ liest sie wieder ein.'),
+  ], null, () => {}, [['Weitergeben …', () => handFiles([backup])]]);
+}
+/* true, wenn die Datei eine solche Sicherung war. Vorhandene Stücke werden nie überschrieben. */
+async function restorePieces(file) {
+  if (!/\.zip$/i.test(file.name)) return false;
+  const content = fflate.unzipSync(new Uint8Array(await file.arrayBuffer()));
+  if (!content[LISTING]) return false;
+  const dates = JSON.parse(localStorage.getItem('mymusicscores-pdf') || '{}');
+  let added = 0;
+  let present = 0;
+  for (const { file: name, pdf, ...record } of JSON.parse(fflate.strFromU8(content[LISTING]))) {
+    if (!content[name]) throw new Error('In der Sicherung fehlt „' + name + '“.');
+    if (await shelf.get(record.id)) { present++; continue; }
+    await shelf.put({ ...record, xml: fflate.strFromU8(content[name]) });
+    if (pdf) dates[record.id] = pdf;
+    added++;
+  }
+  localStorage.setItem('mymusicscores-pdf', JSON.stringify(dates));
+  await listPieces();
+  say((added === 1 ? 'Ein Stück' : added + ' Stücke') + ' eingelesen.' + (present ? ' ' + (present === 1 ? 'Eines war' : present + ' waren') + ' schon da und ' + (present === 1 ? 'blieb' : 'blieben') + ' unverändert.' : ''));
+  return true;
+}
+const readScore = openFile;
+openFile = async (file) => {
+  try {
+    if (await restorePieces(file)) return;
+  } catch (error) {
+    console.error(error);
+    say('Die Sicherung „' + file.name + '“ ließ sich nicht ganz einlesen. ' + error.message, true);
+    listPieces();
+    return;
+  }
+  await readScore(file);
+};
+
 /* ---------- Was nur die Desktop-App kann ---------- */
 convert = async () => { throw new Error('Dieses Format liest nur MyMusicScores am Computer. Speichere die Partitur dort als MusicXML und öffne sie dann hier.'); };
 showPdf = () => { throw new Error('PDF-Dateien und Scans verarbeitet nur MyMusicScores am Computer.'); };
@@ -8098,6 +8446,9 @@ function insert(neighbour, text, action, ready) {
 insert('Drucken …', 'Als PDF an forScore …', viewToPdf, can.doc);
 insert('Weitergeben als MusicXML …', 'Noten scannen …', scanSheet, can.any);
 insert('Papierformat und Notengröße …', 'Noten scannen einrichten …', scanSetup, can.any);
+insert('Öffnen …', 'Datei schließen', () => closePiece().catch(failed), can.file);
+entry('Öffnen …').after(entry('Datei schließen'));
+insert('Papierformat und Notengröße …', 'Alle Stücke sichern …', () => backupPieces().catch((error) => { console.error(error); say('Die Stücke ließen sich nicht sichern. ' + error.message, true); }), can.any);
 const showParts = partsDialog;
 partsDialog = () => {
   showParts();
