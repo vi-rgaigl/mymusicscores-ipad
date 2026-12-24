@@ -539,9 +539,10 @@ function systems(svg, H) {
 function tooBig(pages, W, H, M) {
   return Math.max(...filled(pages, W, H, M));
 }
+const sizeOf = (svg, W, H, M) => Math.max(0, ...systems(svg, H).map((s) => Math.max(s[2] / (H - 2 * M), s[3] / (W - 1.5 * M))));
 function filled(pages, W, H, M) {
   let a = 0, b = 0;
-  for (const n of pages) for (const s of systems(S.svg[n] || (S.svg[n] = S.tk.renderToSVG(n)), H)) {
+  for (const n of pages) for (const s of systems(svgOf(n), H)) {
     a = Math.max(a, s[2] / (H - 2 * M));
     b = Math.max(b, s[3] / (W - 1.5 * M));
   }
@@ -615,8 +616,7 @@ function moveChord(h2, df) {
   }
 }
 const lowClef = (semi, c) => semi <= -12 && txt(c, "sign") === "G" && !kid(c, "clef-octave-change");
-function concertDoc() {
-  const d = S.doc.cloneNode(true);
+function concertDoc(d = S.doc.cloneNode(true)) {
   for (const p of d.querySelectorAll("score-partwise > part")) {
     if (isPerc(p) || !p.querySelector("attributes > transpose")) continue;
     let semi = 0, f = 0, df = 0;
@@ -808,6 +808,7 @@ function ends(m) {
 }
 function layout(d, br, h2, M, setNotes) {
   S.shown = d;
+  S.keys = keyPlan(d);
   const out = () => new XMLSerializer().serializeToString(d).replace(/<direction[\s>][\s\S]*?<\/direction>/g, (x) => x.replace(/<voice>[^<]*<\/voice>/, "")), own = Object.keys(br).map(Number).sort((a, b) => a - b);
   let cr = crowded(d);
   if ((own.length || cr.length || earlyStops(d).length) && d === S.doc) {
@@ -823,7 +824,7 @@ function layout(d, br, h2, M, setNotes) {
     if (!kid(n, "stem") && !isRest(n)) put(n, mk("stem", i % 2 ? "down" : "up"));
   }));
   if (!own.length) {
-    setNotes(out());
+    setNotes(out(), "auto");
     return { breaks: "auto" };
   }
   const ms = kids(d.querySelector("score-partwise > part"), "measure");
@@ -833,12 +834,12 @@ function layout(d, br, h2, M, setNotes) {
   const smart = { breaks: "smart", breaksSmartSb: 0 };
   S.tk.setOptions(smart);
   if (!pages.length) {
-    setNotes(out());
+    setNotes(out(), "smart");
     return smart;
   }
   ms.forEach((m, i) => m.setAttribute("id", "mt" + i));
   S.tk.setOptions({ pageHeight: 6e4 });
-  setNotes(out());
+  setNotes(out(), "smart");
   const room = h2 - 2 * M, sys = [];
   let off = 0;
   for (let n = 1; n <= S.tk.getPageCount(); n++) {
@@ -859,7 +860,7 @@ function layout(d, br, h2, M, setNotes) {
     }
   });
   S.tk.setOptions({ pageHeight: h2, breaks: "encoded" });
-  setNotes(out());
+  setNotes(out(), "encoded");
   return null;
 }
 function unnamed(d) {
@@ -872,14 +873,18 @@ function unnamed(d) {
   return d;
 }
 function load() {
+  S.sheets = S.redraw = S.laid = null;
   S.sign = null;
   if (S.doc) tagSigns(S.doc);
   readShifts();
   S.rests = {};
   if (S.only && !(S.doc && parts().some((p) => p.getAttribute("id") === S.only))) S.only = null;
-  const F = fmt(), [w, h2] = paper(), want = (F.size || 100) / 100, setNotes = (x) => {
-    if (!S.tk.loadData(x)) throw new Error("Die Noten konnten nicht gesetzt werden.");
+  const F = fmt(), [w, h2] = paper(), want = (F.size || 100) / 100, setNotes = (x, breaks) => {
+    const t = performance.now();
+    if (!(S.doc ? engrave(S.tk, x, S.keys, breaks) : S.tk.loadData(x))) throw new Error("Die Noten konnten nicht gesetzt werden.");
+    ms = performance.now() - t;
   };
+  let ms = 0;
   const lines = S.doc ? (S.only ? parts().filter((p) => p.getAttribute("id") === S.only) : parts()).reduce((a, p) => a + staves(p), 0) : 0, key = [S.only, F.p, F.land, F.size, lines].join();
   let again = null;
   const go = (sc2) => {
@@ -896,8 +901,13 @@ function load() {
     S.pages = S.tk.getPageCount();
     if (!S.pages) throw new Error("Die Datei enth\xE4lt keine Noten.");
   };
+  const laid = () => {
+    S.laid = { doc: S.doc, only: S.only, concert: S.concert, key, ms };
+  };
   if (S.fitKey === key) {
     go(S.fit);
+    laid();
+    setTimeout(planSheets, 400);
     return;
   }
   const old = S.doc && fitOf(key);
@@ -921,7 +931,9 @@ function load() {
     }
   }
   S.fitKey = key;
+  laid();
   if (S.unchecked) setTimeout(checkFit, 400);
+  else setTimeout(planSheets, 400);
 }
 const LONG = 8;
 function checkFit() {
@@ -947,6 +959,7 @@ function checkFit() {
     m.scrollTop = top;
   }
   fitOf(S.fitKey, S.fit);
+  planSheets();
 }
 function fitOf(key, v) {
   if (!S.doc || S.only) return 0;
@@ -964,24 +977,39 @@ function fitOf(key, v) {
   return 0;
 }
 function page(i, label) {
-  let svg = S.svg[i] || (S.svg[i] = S.tk.renderToSVG(i));
+  let svg = svgOf(i);
   if (i !== 1 || !S.doc) return svg;
+  const box = sheetBox(i);
   const add = (t, a) => {
     if (!t) return;
     const e = document.createElement("i");
     e.textContent = t;
     svg = svg.replace(/<\/svg>\s*$/, () => "<text " + a + ' fill="#000">' + e.innerHTML + "</text></svg>");
   };
-  if (!label && S.concert && transposing()) add("Klingend", 'x="' + S.box[2] + '" y="' + (S.box[2] - 5) + '" style="font:italic 36px Times,serif"');
-  add(label, 'class="part-title" x="' + S.box[2] + '" y="' + (S.box[2] - 5) + '" style="font:bold 52px Times,serif"');
-  if (S.only || !S.doc.querySelector("score-partwise > credit")) add(META()[1], 'x="' + (S.box[0] - S.box[2]) + '" y="' + (S.box[2] + 50) + '" text-anchor="end" style="font:36px Times,serif"');
+  if (!label && S.concert && transposing()) add("Klingend", 'x="' + box[2] + '" y="' + (box[2] - 5) + '" style="font:italic 36px Times,serif"');
+  add(label, 'class="part-title" x="' + box[2] + '" y="' + (box[2] - 5) + '" style="font:bold 52px Times,serif"');
+  if (S.only || !S.doc.querySelector("score-partwise > credit")) add(META()[1], 'x="' + (box[0] - box[2]) + '" y="' + (box[2] + 50) + '" text-anchor="end" style="font:36px Times,serif"');
   return svg;
 }
 function draw() {
-  const box = $("pages");
+  const box = $("pages"), some = S.redraw && S.obs && box.children.length === S.pages && box.firstChild.classList.contains("page") ? S.redraw : null;
   box.style.height = "";
+  S.redraw = null;
+  if (some) {
+    some.forEach((s) => {
+      const d = box.children[S.sheets.indexOf(s)];
+      if (d) {
+        d.dataset.stale = "1";
+        S.obs.unobserve(d);
+        S.obs.observe(d);
+      }
+    });
+    [...box.children].forEach((d) => !d.dataset.stale && hints(d));
+    mark();
+    return;
+  }
   if (S.obs) S.obs.disconnect();
-  S.obs = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting && fill(e.target)), { root: $("main"), rootMargin: "800px" });
+  S.obs = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting ? fill(e.target) : empty(e.target)), { root: $("main"), rootMargin: "800px" });
   while (box.children.length > S.pages || box.firstChild && !box.firstChild.classList.contains("page")) box.lastChild.remove();
   while (box.children.length < S.pages) {
     const d = document.createElement("div");
@@ -995,11 +1023,20 @@ function draw() {
   });
   zoom(0);
 }
+function empty(d) {
+  if (S.all || S.play || pull || !S.laid || S.laid.ms < S.slow || d.dataset.stale || S.sign && d.contains(S.sign.g)) return;
+  d.textContent = "";
+  d.dataset.stale = "1";
+}
 function fill(d) {
   if (!d.dataset.stale) return;
-  if (S.fitKey && S.fit > 0.15 && (S.fit < 1 || S.doc && parts().length > 8) && !S.svg[+d.dataset.n]) {
-    const x = tooBig([+d.dataset.n], ...S.box);
-    if (x > 1.004) {
+  if (S.fitKey && S.fit > 0.15 && (S.fit < 1 || S.doc && parts().length > 8) && !S.svg[+d.dataset.n] && !(S.sheets && S.sheets[d.dataset.n - 1].cut)) {
+    const x = tooBig([+d.dataset.n], ...S.box), s = S.sheets && S.sheets[d.dataset.n - 1];
+    if (x > 1.004 && s) {
+      measureSheet(s, svgOf(+d.dataset.n));
+      s.cut = true;
+      delete S.svg[+d.dataset.n];
+    } else if (x > 1.004) {
       S.fit = Math.max(0.15, S.fit / x * 0.985);
       load();
       draw();
@@ -1035,6 +1072,8 @@ function idAt(g) {
 function hints(d) {
   d.querySelectorAll(".hint").forEach((e) => e.remove());
   if (!S.doc) return;
+  const br = breaksOf(S.only);
+  if (!S.check && !Object.keys(br).length) return;
   const R = d.getBoundingClientRect(), add = (cls, l, t, w, h2, s, tip) => {
     const e = document.createElement("div");
     e.className = "hint " + cls;
@@ -1049,7 +1088,7 @@ function hints(d) {
     d.append(e);
   };
   const lines = (st) => [...st.children].filter((c) => c.localName === "path").slice(0, 5).map((c) => c.getBoundingClientRect());
-  const br = breaksOf(S.only), p0 = S.only ? parts().find((p) => p.getAttribute("id") === S.only) : parts()[0], ms = kids(p0, "measure");
+  const p0 = S.only ? parts().find((p) => p.getAttribute("id") === S.only) : parts()[0], ms = kids(p0, "measure");
   for (const i in br) {
     const n = kid(ms[i], "note"), g = n && elOf(n.getAttribute("id")), y = g && d.contains(g) && g.closest("g.system");
     if (!y) continue;
@@ -1086,7 +1125,7 @@ function mark() {
   else on(S.sel, "sel");
 }
 function show(id) {
-  const n = S.tk.getPageWithElement(viewId(id));
+  const n = pageOf(id);
   if (!n) return;
   const d = $("pages").children[n - 1];
   if (d) fill(d);
@@ -1508,31 +1547,9 @@ function spell(num2, fifths, up) {
   }
   return [best.s, best.a, Math.round((num2 - STEP[best.s] - best.a) / 12) - 1];
 }
-function edit(fn, done) {
-  if (!S.doc) return;
-  const before = ser(), old = [S.sel, S.sel2, S.last, S.only];
-  try {
-    fn();
-    load();
-  } catch (e) {
-    S.doc = new DOMParser().parseFromString(before, "application/xml");
-    S.bad = null;
-    [S.sel, S.sel2, S.last, S.only] = old;
-    load();
-    draw();
-    if (e.constructor !== Error) console.error(e);
-    say(e.constructor === Error ? e.message : "Das hat an dieser Stelle nicht geklappt. Es wurde nichts ver\xE4ndert.", true);
-    return false;
-  }
-  S.undo.push([before, old[0]]);
-  if (S.undo.length > 100) S.undo.shift();
-  S.redo = [];
-  S.dirty = true;
-  after();
-  if (done) say(done);
-  keep();
-  return true;
-}
+["afterprint", "druckende"].forEach((n) => addEventListener(n, () => {
+  S.all = false;
+}));
 function after() {
   stop();
   S.bad = null;
@@ -1561,18 +1578,6 @@ function kept() {
   } catch (e) {
     return null;
   }
-}
-function swap(from, to) {
-  if (!from.length) return;
-  to.push([ser(), S.sel]);
-  const [x, sel] = from.pop();
-  S.doc = new DOMParser().parseFromString(x, "application/xml");
-  S.sel = sel;
-  S.sel2 = S.last = null;
-  S.dirty = true;
-  load();
-  after();
-  keep();
 }
 function need() {
   const n = byId(S.sel);
@@ -1756,11 +1761,11 @@ function cutStaff(p, s, cnt) {
     dropSpans(n);
   }
   for (const m of kids(p, "measure")) {
-    const touched = /* @__PURE__ */ new Set(), mine = (c) => +(txt(c, "staff") || 1) === s;
+    const touched2 = /* @__PURE__ */ new Set(), mine = (c) => +(txt(c, "staff") || 1) === s;
     for (const c of [...m.children]) {
       if (c.localName === "note") {
         if (mine(c)) {
-          touched.add(voice(c));
+          touched2.add(voice(c));
           const nx = c.nextElementSibling;
           if (!isChord(c) && !isGrace(c)) {
             const keep2 = group(c).slice(1).find((x) => !mine(x));
@@ -1805,7 +1810,7 @@ function cutStaff(p, s, cnt) {
       }
     }
     mergeJumps(m);
-    for (const v of touched) if (kids(m, "note").some((n) => voice(n) === v)) beam(m, v);
+    for (const v of touched2) if (kids(m, "note").some((n) => voice(n) === v)) beam(m, v);
   }
 }
 function playOrder(ms) {
@@ -2250,6 +2255,593 @@ function stop() {
 function buttonsPlay() {
   $("stop").disabled = !S.play;
   $("play").disabled = !!S.play || !S.pages;
+}
+const LISTEN = { subtree: true, childList: true, attributes: true, characterData: true, attributeOldValue: true, characterDataOldValue: true };
+const journal = { doc: null, open: [], last: null }, ear = new MutationObserver((l) => {
+  journal.open = journal.open.concat(l);
+});
+function changes() {
+  const l = journal.open.concat(ear.takeRecords());
+  journal.open = [];
+  return l;
+}
+function listen() {
+  if (journal.doc !== S.doc) {
+    ear.disconnect();
+    journal.open = [];
+    journal.last = null;
+    journal.doc = S.doc;
+    if (S.doc) ear.observe(S.doc, LISTEN);
+    return;
+  }
+  const l = changes();
+  if (l.length && journal.last) journal.last.log = journal.last.log.concat(l);
+}
+const NS = { "http://www.w3.org/1999/xlink": "xlink:", "http://www.w3.org/XML/1998/namespace": "xml:" };
+function revert(log) {
+  for (let i = log.length; i--; ) {
+    const r = log[i], t = r.target;
+    if (r.type === "characterData") t.data = r.oldValue;
+    else if (r.type === "attributes") {
+      const ns = r.attributeNamespace || null;
+      if (r.oldValue == null) t.removeAttributeNS(ns, r.attributeName);
+      else t.setAttributeNS(ns, (NS[ns] || "") + r.attributeName, r.oldValue);
+    } else {
+      r.addedNodes.forEach((n) => n.parentNode === t && t.removeChild(n));
+      const at = r.nextSibling && r.nextSibling.parentNode === t ? r.nextSibling : r.previousSibling && r.previousSibling.parentNode === t ? r.previousSibling.nextSibling : null;
+      r.removedNodes.forEach((n) => t.insertBefore(n, at));
+    }
+  }
+}
+function addStep(step2) {
+  journal.last = step2;
+  S.undo.push(step2);
+  if (S.undo.length > 100) S.undo.shift();
+  S.redo = [];
+  S.dirty = true;
+}
+function edit(fn, done) {
+  if (!S.doc) return;
+  listen();
+  const doc = S.doc, old = [S.sel, S.sel2, S.last, S.only];
+  let log = null;
+  try {
+    fn();
+    log = changes();
+    if (S.doc !== doc || !patch(log)) load();
+  } catch (e) {
+    const drawn = log;
+    S.doc = doc;
+    revert(log ? log.concat(changes()) : changes());
+    changes();
+    S.bad = null;
+    [S.sel, S.sel2, S.last, S.only] = old;
+    if (drawn) {
+      load();
+      draw();
+    }
+    if (e.constructor !== Error) console.error(e);
+    say(e.constructor === Error ? e.message : "Das hat an dieser Stelle nicht geklappt. Es wurde nichts ver\xE4ndert.", true);
+    return false;
+  }
+  addStep({ log, sel: old[0], doc: S.doc === doc ? null : doc });
+  after();
+  if (done) say(done);
+  keep();
+  return true;
+}
+function quietly(fn) {
+  listen();
+  const sel = S.sel;
+  fn();
+  addStep({ log: changes(), sel, doc: null });
+  buttons();
+  keep();
+}
+function swap(from, to) {
+  if (!from.length) return;
+  listen();
+  const step2 = from.pop(), sel = S.sel, doc = S.doc;
+  let log = [];
+  if (step2.doc) {
+    S.doc = step2.doc;
+    revert(step2.log);
+    listen();
+  } else {
+    revert(step2.log);
+    log = changes();
+  }
+  to.push(journal.last = { log, sel, doc: step2.doc ? doc : null });
+  S.sel = step2.sel;
+  S.sel2 = S.last = null;
+  S.dirty = true;
+  S.bad = null;
+  if (step2.doc || !patch(log)) load();
+  after();
+  keep();
+}
+const sigOf = (f) => f < 0 ? -f + "f" : f > 0 ? f + "s" : "0";
+function keyPlan(d) {
+  const bars = {}, mute = /* @__PURE__ */ new Set();
+  let from = 0;
+  for (const p of d.querySelectorAll("score-partwise > part")) {
+    const ms = kids(p, "measure"), count = Math.max(1, ...[...p.querySelectorAll("attributes > staves")].map((e) => +e.textContent || 1));
+    if (!p.querySelector("attributes > key")) for (let s = 1; s <= count; s++) mute.add(from + s);
+    let next = {};
+    ms.forEach((m, i) => {
+      const now = next;
+      let late = false;
+      next = {};
+      for (const a of m.children) {
+        if (a.localName === "note" || a.localName === "forward") late = true;
+        if (a.localName === "attributes") for (const k of kids(a, "key")) {
+          const f = txt(k, "fifths");
+          if (f == null) continue;
+          const no = +k.getAttribute("number") || 0;
+          for (let s = 1; s <= count; s++) if (!no || no === s) (late ? next : now)[s] = [from + s, +f, !!kid(k, "cancel")];
+        }
+      }
+      const l = Object.values(now);
+      if (i && l.length) (bars[i] = bars[i] || []).push(...l);
+    });
+    from += count;
+  }
+  const at = Object.keys(bars);
+  if (!at.length) return { bars: null, mute: /* @__PURE__ */ new Set() };
+  return { bars: at.some((i) => bars[i].length !== from - mute.size || bars[i].some((k) => k[1] !== bars[i][0][1])) ? bars : null, mute };
+}
+function ownKeys(mei, plan) {
+  let i = 0;
+  return mei.replace(/<scoreDef\b[^>]*\/>|<scoreDef\b[\s\S]*?<\/scoreDef>|<measure\b/g, (x) => {
+    if (x !== "<measure") return i && plan[i] ? x.replace(/<keySig\b[^>]*\/>|<keySig\b[\s\S]*?<\/keySig>/g, "") : x;
+    const l = plan[i++];
+    return !l ? x : "<scoreDef><staffGrp>" + l.map(([n, f, c]) => '<staffDef n="' + n + '"><keySig sig="' + sigOf(f) + '"' + (c ? ' cancelaccid="before"' : "") + "/></staffDef>").join("") + "</staffGrp></scoreDef>" + x;
+  });
+}
+function engrave(tk, xml, plan, breaks) {
+  if (!plan.bars) return tk.loadData(xml);
+  tk.setOptions({ breaks: "none", inputFrom: "xml" });
+  if (!tk.loadData(xml)) return false;
+  const mei = ownKeys(tk.getMEI(), plan.bars);
+  tk.setOptions({ breaks, inputFrom: "mei" });
+  const ok = tk.loadData(mei);
+  tk.setOptions({ inputFrom: "xml" });
+  return ok;
+}
+function renderPage(tk, n, plan) {
+  const svg = tk.renderToSVG(n);
+  if (!plan || plan.bars || !plan.mute.size) return svg;
+  let no = 0;
+  return svg.replace(/<g ([^>]*class="(measure|staff|keySig)\b)/g, (x, rest, c) => {
+    if (c === "measure") no = 0;
+    else if (c === "staff") no++;
+    else if (plan.mute.has(no)) return '<g display="none" ' + rest;
+    return x;
+  });
+}
+const SLOW = 1500;
+S.slow = SLOW;
+const noteTag = /<g [^>]*class="(?:note|rest|mRest)\b[^>]*>/g, tagId = (t) => (/\bid="([^"]+)"/.exec(t) || [])[1];
+const drawnNotes = (svg) => (svg.match(noteTag) || []).length;
+function sheets() {
+  const P = parts().map((p) => kids(p, "measure")), n = P[0].length, at = /* @__PURE__ */ new Map(), from = [0];
+  P.forEach((ms) => ms.forEach((m, i) => {
+    for (const x of m.children) if (x.localName === "note") at.set(x.getAttribute("id"), i);
+  }));
+  const pageAt = (i) => {
+    for (const p of P) for (const x of p[i] ? kids(p[i], "note") : []) {
+      const g = S.tk.getPageWithElement(x.getAttribute("id"));
+      if (g) return g;
+    }
+    return 0;
+  };
+  for (let k = 2; k <= S.pages; k++) {
+    let f = null;
+    const svg = S.svg[k];
+    if (svg) {
+      for (const t of (svg.split(/<g [^>]*class="measure\b[^>]*>/)[1] || "").match(noteTag) || []) if ((f = at.get(tagId(t))) != null) break;
+    }
+    if (f == null) {
+      let lo = from[k - 2], step2 = k > 2 ? Math.max(1, from[k - 2] - from[k - 3]) : 8, hi = lo;
+      for (; ; ) {
+        hi = Math.min(n - 1, hi + step2);
+        const g = pageAt(hi);
+        if (!g) return null;
+        if (g >= k) break;
+        lo = hi;
+        if (hi === n - 1) return null;
+      }
+      while (hi - lo > 1) {
+        const m = lo + hi >> 1, g = pageAt(m);
+        if (!g) return null;
+        if (g >= k) hi = m;
+        else lo = m;
+      }
+      f = hi;
+    }
+    if (f <= from[k - 2]) return null;
+    from.push(f);
+  }
+  return from.map((f, i) => ({ tk: i + 1, from: f, to: i + 1 < from.length ? from[i + 1] - 1 : n - 1, starts: null, cut: false, box: null, notes: 0, attrs: null }));
+}
+function measureSheet(s, svg) {
+  const at = /* @__PURE__ */ new Map();
+  parts().forEach((p) => kids(p, "measure").slice(s.from, s.to + 1).forEach((m, i) => kids(m, "note").forEach((x) => at.set(x.getAttribute("id"), s.from + i))));
+  s.starts = [];
+  s.notes = drawnNotes(svg);
+  svg.split(/<g [^>]*class="system"[^>]*>/).slice(2).forEach((x) => {
+    const m = x.split(/<g [^>]*class="measure\b[^>]*>/)[1] || "";
+    for (const t of m.match(noteTag) || []) {
+      const i = at.get(tagId(t));
+      if (i != null) {
+        if (i > s.from) s.starts.push(i);
+        break;
+      }
+    }
+  });
+}
+function touched(log) {
+  const bars = /* @__PURE__ */ new Set(), long = [], index = /* @__PURE__ */ new Map();
+  let on = 1 / 0, head = false;
+  const idx = (m) => {
+    if (!index.has(m)) index.set(m, kids(m.parentNode, "measure").indexOf(m));
+    return index.get(m);
+  };
+  const HEAD2 = ["work", "movement-title", "movement-number", "identification", "credit"], SPAN = "slur,wedge,octave-shift,pedal,ending,dashes,bracket,glissando,slide";
+  for (const r of log) {
+    const e = r.target.nodeType === 1 ? r.target : r.target.parentNode, moved2 = [...r.addedNodes, ...r.removedNodes];
+    if (r.type === "attributes" && r.attributeName === "id" || !S.doc.contains(r.target)) continue;
+    if ([...moved2, r.target].some((n) => n.nodeType === 7 && !n.data.startsWith("versatz "))) return null;
+    const m = e && e.nodeType === 1 ? e.closest("measure") : null;
+    if (!m) {
+      if (e && e.nodeType === 1 && (e.closest(HEAD2.join()) || e === S.doc.documentElement && moved2.every((n) => n.nodeType === 3 || HEAD2.includes(n.localName)))) {
+        head = true;
+        continue;
+      }
+      return null;
+    }
+    const i = idx(m), has = (q) => !!e.closest(q) || moved2.some((n) => n.nodeType === 1 && (n.matches(q) || n.querySelector(q)));
+    if (i < 0) return null;
+    bars.add(i);
+    const at = has("attributes");
+    if (at) on = Math.min(on, i);
+    if (i && (at || has("barline"))) bars.add(i - 1);
+    if (has(SPAN)) long.push(i);
+  }
+  if (long.length) for (let i = Math.min(...long); i <= Math.max(...long); i++) bars.add(i);
+  return { bars: [...bars], on, head };
+}
+function patch(log) {
+  const l = S.laid;
+  if (!l || l.ms < S.slow || l.doc !== S.doc || l.only || S.only || l.concert !== S.concert || l.key !== S.fitKey) return false;
+  const t = touched(log);
+  if (!t) return false;
+  const list = S.sheets || l.plan || sheets();
+  if (!list) return false;
+  S.sign = null;
+  S.unchecked = 0;
+  tagSigns(S.doc);
+  readShifts();
+  S.shown = S.doc;
+  const hit = list.filter((s) => t.head && !s.from || s.to >= t.on || t.bars.some((i) => i >= s.from && i <= s.to)), near2 = new Set(hit.filter((s) => t.bars.some((i) => i >= s.from && i <= s.to)).slice(0, 4));
+  for (const s of hit) if (!s.starts) measureSheet(s, sheetSvg(s, list.indexOf(s) + 1));
+  S.sheets = list;
+  S.redraw = S.redraw || /* @__PURE__ */ new Set();
+  const svg = new Map(list.map((s, i) => [s, S.svg[i + 1]]));
+  hit.forEach((s) => {
+    s.cut = true;
+    svg.delete(s);
+    S.redraw.add(s);
+  });
+  let grown = false;
+  for (const s of near2) {
+    if (!list.includes(s)) continue;
+    let x = cutSheet(s);
+    if (drawnNotes(x) > s.notes * 1.1 + 4) {
+      const i = list.indexOf(s), next = list[i + 1] && list[i + 1].spill ? list[i + 1] : null, l2 = respace(next ? { ...s, to: next.to, starts: [] } : s, !!next);
+      if (l2) {
+        list.splice(i, next ? 2 : 1, ...l2);
+        l2.forEach((q) => {
+          svg.set(q, cutSheet(q));
+          S.redraw.add(q);
+        });
+        grown = grown || l2.length !== (next ? 2 : 1);
+        if (next) S.redraw.delete(next);
+        continue;
+      }
+      s.notes = drawnNotes(x);
+    }
+    svg.set(s, x);
+  }
+  S.svg = {};
+  list.forEach((s, i) => {
+    const x = svg.get(s);
+    if (x) S.svg[i + 1] = x;
+  });
+  S.pages = list.length;
+  if (grown) S.redraw = null;
+  return true;
+}
+function sheetSvg(s, n) {
+  return S.svg[n] || renderPage(S.tk, s.tk, S.keys);
+}
+function svgOf(n) {
+  const s = S.sheets && S.sheets[n - 1];
+  return S.svg[n] || (S.svg[n] = s && s.cut ? cutSheet(s) : renderPage(S.tk, s ? s.tk : n, S.doc && S.keys));
+}
+const sheetBox = (n) => S.sheets && S.sheets[n - 1] && S.sheets[n - 1].box || S.box;
+function pageOf(id) {
+  if (!S.sheets) return S.tk.getPageWithElement(viewId(id));
+  const n = byId(id), m = n && n.closest("measure");
+  if (!m) return 0;
+  const i = kids(m.parentNode, "measure").indexOf(m);
+  return S.sheets.findIndex((s) => i >= s.from && i <= s.to) + 1;
+}
+function attrOf(id, g) {
+  const p = S.sheets && g && g.closest(".page"), s = p && S.sheets[p.dataset.n - 1];
+  return s && s.cut ? s.attrs && s.attrs.get(id) || {} : S.tk.getElementAttr(id);
+}
+function planSheets() {
+  const l = S.laid;
+  if (l && l.ms >= S.slow && !l.only && S.doc && !S.sheets && !l.plan && !S.play && !pull) l.plan = sheets();
+}
+function whole() {
+  if (!S.sheets) return;
+  const m = $("main"), top = m.scrollTop;
+  load();
+  draw();
+  m.scrollTop = top;
+}
+async function allPages() {
+  if (S.sheets) {
+    say("Das ganze St\xFCck wird gesetzt \u2026");
+    await tick();
+  }
+  fillAll();
+}
+const spanKey = (e) => e.localName + " " + (e.getAttribute("number") || "1");
+function bridgeSpans(p, q, s, a, b) {
+  const ms = kids(p, "measure"), at = new Map(ms.map((m, i) => [m, i])), open = {}, A = kid(q, "measure"), Z = q.lastElementChild, sel = "slur,wedge,octave-shift,pedal", copy2 = /* @__PURE__ */ new Map();
+  [[a, A], [b, Z]].forEach(([i, m]) => {
+    if (i >= s.from && i <= s.to) return;
+    const l = m.querySelectorAll(sel);
+    if (ms[i]) ms[i].querySelectorAll(sel).forEach((e, k) => copy2.set(e, l[k]));
+  });
+  const plain2 = (m) => kids(m, "note").filter((n) => !isGrace(n) && !isChord(n)), first = (m) => plain2(m)[0], last = (m) => plain2(m).pop();
+  const onNote = (n, e) => {
+    if (!n) return;
+    const r = kid(n, "rest"), t = r && (kid(e.closest("note"), "pitch") || kid(e.closest("note"), "unpitched"));
+    if (t) r.replaceWith(t.cloneNode(true));
+    let x = kid(n, "notations");
+    if (!x) x = put(n, mk("notations"));
+    x.append(e.cloneNode(true));
+  };
+  const lone = (e) => {
+    const d = e.closest("direction").cloneNode(false), t = mk("direction-type");
+    t.append(e.cloneNode(true));
+    d.append(t);
+    const st = kid(e.closest("direction"), "staff");
+    if (st) d.append(st.cloneNode(true));
+    return d;
+  };
+  for (const e of p.querySelectorAll(sel)) {
+    const k = spanKey(e), t = e.getAttribute("type"), m = e.closest("measure");
+    if (!["stop", "discontinue"].includes(t)) {
+      if (t !== "continue" && t !== "change") open[k] = e;
+      continue;
+    }
+    const o = open[k];
+    if (!o) continue;
+    delete open[k];
+    const i = at.get(o.closest("measure")), j = at.get(m);
+    if (j < s.from || i > s.to) continue;
+    [o, e].forEach((x) => copy2.delete(x));
+    if (i < a) {
+      if (e.localName === "slur") onNote(first(A), o);
+      else {
+        const f = first(A);
+        if (f) f.before(lone(o));
+      }
+    }
+    if (j > b) {
+      if (e.localName === "slur") onNote(last(Z), e);
+      else {
+        const f = last(Z);
+        if (f) f.after(lone(e));
+      }
+    }
+  }
+  copy2.forEach((e) => e.remove());
+  if (a < s.from) {
+    const has = (m) => kids(m, "note").flatMap((n) => kids(n, "lyric")), done = new Set(has(A).map((l) => l.getAttribute("number") || "1")), f = kids(A, "note").find((n) => kid(n, "pitch") && !isGrace(n) && !isChord(n));
+    if (f) for (let i = a - 1; i >= Math.max(0, a - 12); i--) for (const l of has(ms[i]).reverse()) {
+      const k = l.getAttribute("number") || "1";
+      if (done.has(k)) continue;
+      done.add(k);
+      if (kid(l, "extend") || ["begin", "middle"].includes(txt(l, "syllabic"))) f.append(l.cloneNode(true));
+    }
+  }
+}
+function clipEndings(p, q, s, a) {
+  const ms = kids(p, "measure"), at = (m) => ms.indexOf(m), own = kids(q, "measure"), lines = [s.from, ...s.starts];
+  let o = null;
+  own.forEach((m, i) => {
+    if (a + i < s.from || a + i > s.to) m.querySelectorAll("ending").forEach((e) => e.remove());
+  });
+  const add = (i, loc, e) => {
+    const m = own[i - a];
+    let b = kids(m, "barline").find((b2) => (b2.getAttribute("location") || "right") === loc);
+    if (!b) {
+      b = mk("barline");
+      b.setAttribute("location", loc);
+      if (loc === "left") m.prepend(b);
+      else m.append(b);
+    }
+    b.append(e);
+  };
+  for (const e of p.querySelectorAll("barline > ending")) {
+    if (e.getAttribute("type") === "start") {
+      o = e;
+      continue;
+    }
+    if (!o) continue;
+    const i = at(o.closest("measure")), j = at(e.closest("measure")), from = o;
+    o = null;
+    const stop2 = (k) => {
+      const c = e.cloneNode(true);
+      c.setAttribute("type", "discontinue");
+      add(k, "right", c);
+    };
+    for (const k of lines) if (i < k && j >= k) {
+      const c = from.cloneNode(true);
+      c.textContent = "(" + (from.textContent.trim() || from.getAttribute("number")) + ")";
+      add(k, "left", c);
+      if (k > s.from) stop2(k - 1);
+    }
+    if (i <= s.to && j > s.to) stop2(s.to);
+  }
+}
+function standing(p, a, m) {
+  const now = /* @__PURE__ */ new Map(), ORD = ["divisions", "key", "time", "staves", "part-symbol", "instruments", "clef", "staff-details", "transpose"];
+  const own = [];
+  for (const c of m.children) {
+    if (["note", "backup", "forward"].includes(c.localName)) break;
+    if (c.localName === "attributes") own.push(c);
+  }
+  const all = [].concat(...kids(p, "measure").slice(0, a).map((m2) => kids(m2, "attributes")), own);
+  own.forEach((c) => c.remove());
+  for (const c of all) for (const e of c.children) if (ORD.includes(e.localName)) {
+    if (["key", "time"].includes(e.localName) && !e.getAttribute("number")) {
+      for (const k of [...now.keys()]) if (k.startsWith(e.localName + " ")) now.delete(k);
+    }
+    now.set(e.localName + " " + (e.getAttribute("number") || ""), e);
+  }
+  const x = mk("attributes");
+  [...now.values()].sort((u, v) => ORD.indexOf(u.localName) - ORD.indexOf(v.localName)).forEach((e) => x.append(e.cloneNode(true)));
+  return x;
+}
+function excerpt(s, free) {
+  const n = kids(parts()[0], "measure").length, a = Math.max(0, s.from - 1), b = Math.min(n - 1, s.to + 1), src = S.doc.documentElement, d = S.doc.implementation.createDocument(null, null), root = d.importNode(src, false);
+  d.append(root);
+  for (const c of src.childNodes) if (c.nodeType === 1 && c.localName !== "part") root.append(d.importNode(c, true));
+  const own = free ? breaksOf(null) : {}, page2 = free ? "zeile" : "seite";
+  for (const p of parts()) {
+    const q = d.importNode(p, false), ms = kids(p, "measure");
+    root.append(q);
+    for (let i = a; i <= b; i++) if (ms[i]) {
+      const m2 = d.importNode(ms[i], true);
+      m2.setAttribute("id", "ct" + i);
+      q.append(m2);
+    }
+    clipEndings(p, q, s, a);
+    bridgeSpans(p, q, s, a, b);
+    if (a) q.firstElementChild.prepend(standing(p, a, q.firstElementChild));
+  }
+  const x = S.concert && transposing() ? concertDoc(d) : d;
+  dropPrints(x);
+  earlyStops(x).forEach(([e, p]) => {
+    const z = kids(p, "barline").find((z2) => z2.getAttribute("location") !== "left" && !z2.nextElementSibling);
+    if (z) z.before(e);
+    else p.append(e);
+  });
+  crowded(x).forEach((vs) => vs.forEach((ns, i) => ns.forEach((e) => {
+    if (!kid(e, "stem") && !isRest(e)) put(e, mk("stem", i % 2 ? "down" : "up"));
+  })));
+  const m = kids(x.querySelector("score-partwise > part"), "measure"), brk = (i, t) => m[i - a] && i > a && putPrint(m[i - a], t);
+  if (free) {
+    x.querySelectorAll("ending").forEach((e) => e.remove());
+    for (let i = s.from + 1; i <= s.to; i++) if (own[i]) brk(i, "zeile");
+  } else s.starts.forEach((i) => brk(i, "zeile"));
+  brk(s.from, page2);
+  brk(s.to + 1, page2);
+  if (x.querySelector("ending")) for (const p of x.querySelectorAll("score-partwise > part")) {
+    const end = (loc, type) => {
+      const e = mk("barline"), v = mk("ending");
+      e.setAttribute("location", loc);
+      v.setAttribute("type", type);
+      v.setAttribute("number", "9");
+      e.append(v);
+      return e;
+    };
+    if (a) {
+      const A = kid(p, "measure"), z = mk("measure"), n2 = mk("note");
+      n2.append(mk("rest"), mk("duration", 1));
+      z.append(kid(A, "attributes"), end("left", "start"), n2);
+      z.setAttribute("number", "0");
+      A.before(z);
+      A.append(end("right", "stop"));
+    } else if (b > s.to) {
+      const Z = p.lastElementChild, l = kids(Z, "barline").find((e2) => e2.getAttribute("location") === "left"), e = end("left", "start");
+      if (l) l.append(e.firstChild);
+      else {
+        const pr = kid(Z, "print");
+        if (pr) pr.after(e);
+        else Z.prepend(e);
+      }
+      Z.append(end("right", "stop"));
+    }
+  }
+  return { plan: keyPlan(x), xml: new XMLSerializer().serializeToString(x).replace(/<direction[\s>][\s\S]*?<\/direction>/g, (x2) => x2.replace(/<voice>[^<]*<\/voice>/, "")) };
+}
+function cutTk(x, box, more = {}) {
+  if (!S.tk3) S.tk3 = new verovio.toolkit();
+  const [W, H, M] = box;
+  S.tk3.setOptions({ ...OPT, breaks: "encoded", pageWidth: W, pageHeight: H, pageMarginTop: M, pageMarginBottom: M, pageMarginLeft: M, pageMarginRight: M, unit: 7, inputFrom: "xml", ...more });
+  if (x ? !engrave(S.tk3, x.xml, x.plan, more.breaks || "encoded") : S.tk3.redoLayout()) throw new Error("Die Noten konnten nicht gesetzt werden.");
+}
+function cutSheet(s) {
+  const at = s.from ? 2 : 1;
+  s.box = null;
+  const x = excerpt(s);
+  cutTk(x, S.box);
+  let svg = renderPage(S.tk3, at, x.plan);
+  for (let k = 0, b = S.box; k < 3; k++) {
+    const q = sizeOf(svg, ...b);
+    if (!(q > 1.004)) break;
+    s.box = b = b.map((v) => Math.round(v * q / 0.985));
+    cutTk(null, b);
+    svg = renderPage(S.tk3, at, x.plan);
+  }
+  s.attrs = /* @__PURE__ */ new Map();
+  const ids = /* @__PURE__ */ new Set();
+  for (const t of svg.match(/<g [^>]*class="(?:artic|trill|mordent|turn|arpeg|breath|caesura|slur|tie|dynam|hairpin|dir|tempo|reh|harm|octave|pedal|verse)\b[^>]*>/g) || []) ids.add((/\bid-([^\s"]+)/.exec(t) || [])[1] || tagId(t));
+  ids.forEach((i) => i && s.attrs.set(i, S.tk3.getElementAttr(i)));
+  return s.from ? svg.replace(/(<title class="labelAttr">page<\/title>\s*<tspan[^>]*>\s*<tspan[^>]*>)\d+/, "$1" + ((S.sheets ? S.sheets.indexOf(s) + 1 : 0) || s.tk)) : svg;
+}
+function respace(s, joined) {
+  const [W, H, M] = S.box, room = H - 2 * M, rows = [];
+  let off = 0;
+  cutTk(excerpt(s, true), [W, 6e4, M], { breaks: "smart", breaksSmartSb: 0 });
+  for (let n = 1; n <= S.tk3.getPageCount(); n++) {
+    const l = systems(S.tk3.renderToSVG(n), 6e4);
+    l.forEach((x) => {
+      const i = +(/^ct(\d+)$/.exec(x[0]) || [])[1];
+      if (i >= s.from && i <= s.to) rows.push({ i, a: off + x[1] - 15, b: off + x[2] });
+    });
+    if (l.length) off += l[l.length - 1][2] + 60;
+  }
+  if (!rows.length || rows[0].i !== s.from) return null;
+  const out = [];
+  let top = 0;
+  rows.forEach((r, k) => {
+    if (!k || r.b - top > room) {
+      top = r.a;
+      out.push({ ...s, from: r.i, starts: [], cut: true, box: null });
+    } else out[out.length - 1].starts.push(r.i);
+  });
+  out.forEach((q, k) => {
+    q.to = k + 1 < out.length ? out[k + 1].from - 1 : s.to;
+    q.spill = k > 0;
+  });
+  if (!joined && out.length === 1 && out[0].starts.join() === s.starts.join()) return null;
+  out.forEach((q) => {
+    let c = 0;
+    for (const p of parts()) kids(p, "measure").slice(q.from, q.to + 1).forEach((m) => {
+      c += kids(m, "note").length;
+    });
+    q.notes = c;
+  });
+  return out;
 }
 const line = (n) => [...n.closest("part").querySelectorAll("note")].filter((x) => !isChord(x) && voice(x) === voice(n) && staff(x) === staff(n) && x.getAttribute("print-object") !== "no");
 function range() {
@@ -4391,6 +4983,8 @@ function untagSigns(d) {
 }
 const inScore = (e) => e && S.doc.querySelector(e.localName + '[id="' + CSS.escape(e.getAttribute("id")) + '"]');
 function shownMeasure(gm) {
+  const ct = /^ct(\d+)$/.exec(gm.id);
+  if (ct) return +ct[1];
   const p = S.shown.querySelector("score-partwise > part"), byIdent = kids(p, "measure").findIndex((m) => gm.id && m.getAttribute("id") === gm.id);
   if (byIdent >= 0) return byIdent;
   for (const g of gm.querySelectorAll("g.note,g.rest,g.mRest")) {
@@ -4409,7 +5003,7 @@ function shownStaff(no) {
 }
 const plain = (t) => t.replace(/[\s\u00a0]+/g, "").toLowerCase();
 function byOrder(g, cls, find, text) {
-  const gm = g.closest("g.measure"), no = (e) => +(S.tk.getElementAttr(e.id).staff || "1").split(" ")[0], my = no(g), at = gm && shownMeasure(gm), st = shownStaff(my);
+  const gm = g.closest("g.measure"), no = (e) => +(attrOf(e.id, e).staff || "1").split(" ")[0], my = no(g), at = gm && shownMeasure(gm), st = shownStaff(my);
   if (!gm || at < 0 || !st) return null;
   const m = kids(st[0], "measure")[at], list = m ? find(m, st[1]) : [], same = [...gm.querySelectorAll("g." + cls)].filter((e, i, a) => a.findIndex((x) => x.id === e.id) === i && no(e) === my), t = text && plain(g.textContent);
   if (list.length === same.length) {
@@ -4462,7 +5056,7 @@ function signAt(g) {
   if (g && !g.id && id && !g.matches("g.tie,g.slur,g.hairpin,g.voltaBracket")) g = document.getElementById(id);
   if (!S.doc || !g) return null;
   const has = (c) => g.classList.contains(c), at = (name, e, drop2) => e ? { id, g, name, el: e, measure: e.closest("measure").getAttribute("number"), drop: drop2 } : null;
-  const attr = id ? S.tk.getElementAttr(id) : {}, ref = (k) => byId((attr[k] || "").replace("#", ""));
+  const attr = id ? attrOf(id, g) : {}, ref = (k) => byId((attr[k] || "").replace("#", ""));
   const noteIn = () => {
     const h2 = g.closest("g.note"), c = g.closest("g.chord");
     return byId(h2 ? h2.id : c && c.querySelector("g.note") ? c.querySelector("g.note").id : "");
@@ -4874,7 +5468,7 @@ function lineGap(root) {
   return y.length > 1 && y[1] > y[0] ? y[1] - y[0] : 140;
 }
 function autoY(g, gap) {
-  const line2 = g.querySelector("polyline"), q = line2 || g.querySelector("use[y],text[y],tspan[y],rect[y]"), st = g.closest("g.system").querySelector("g.measure").querySelectorAll("g.staff")[+(S.tk.getElementAttr(signId(g)).staff || "1").split(" ")[0] - 1], l = st && [...st.children].find((c) => c.localName === "path");
+  const line2 = g.querySelector("polyline"), q = line2 || g.querySelector("use[y],text[y],tspan[y],rect[y]"), st = g.closest("g.system").querySelector("g.measure").querySelectorAll("g.staff")[+(attrOf(signId(g), g).staff || "1").split(" ")[0] - 1], l = st && [...st.children].find((c) => c.localName === "path");
   if (!q || !l) return null;
   const top = +/^M\S+\s+(\S+)/.exec(l.getAttribute("d"))[1];
   let y;
@@ -4930,7 +5524,7 @@ function staffNo(s) {
     const g = elOf(s.el.closest("note").getAttribute("id")), t = g && g.closest("g.staff");
     return t ? [...t.closest("g.measure").querySelectorAll("g.staff")].indexOf(t) : -1;
   }
-  const no = +(S.tk.getElementAttr(signId(s.g)).staff || "0").split(" ")[0];
+  const no = +(attrOf(signId(s.g), s.g).staff || "0").split(" ")[0];
   return no - 1;
 }
 function spotsFor(s) {
@@ -5079,7 +5673,7 @@ const sideOf = (e, above) => {
 function findSign(id, kind, noteId) {
   const e = S.doc.querySelector('[id="' + CSS.escape(id) + '"]');
   if (!e) return null;
-  const no = S.tk.getPageWithElement(viewId(noteId)), pg = $("pages").children[no - 1];
+  const no = pageOf(noteId), pg = $("pages").children[no - 1];
   if (!pg) return null;
   fill(pg);
   for (const g of pg.querySelectorAll("g." + kind)) {
@@ -5111,16 +5705,12 @@ function snapY(g, y, gap) {
   return a != null && Math.abs(y - a) < 4 ? null : y;
 }
 function nudge(s, v) {
-  const before = ser(), gap = lineGap(s.g.closest(".page"));
-  setShift(s.el, Math.abs(v[0]) < 4 ? 0 : v[0], snapY(s.g, v[1], gap));
-  const now = shiftOf(s.el);
-  pieces(s).forEach((g) => putAt(g, now, gap));
-  S.undo.push([before, S.sel]);
-  if (S.undo.length > 100) S.undo.shift();
-  S.redo = [];
-  S.dirty = true;
-  buttons();
-  keep();
+  const gap = lineGap(s.g.closest(".page"));
+  quietly(() => {
+    setShift(s.el, Math.abs(v[0]) < 4 ? 0 : v[0], snapY(s.g, v[1], gap));
+    const now = shiftOf(s.el);
+    pieces(s).forEach((g) => putAt(g, now, gap));
+  });
 }
 const alone = (s, k) => s.el.localName !== "note" && (!PART[k] || ![...s.el.querySelectorAll("direction-type > *")].some((e) => !e.matches(PART[k])));
 const nowY = (s, gap) => {
@@ -5291,7 +5881,7 @@ function moveToNote(s, k, to, above) {
     e = null;
   });
   if (!ok) return true;
-  const pn = $("pages").children[S.tk.getPageWithElement(viewId(id)) - 1];
+  const pn = $("pages").children[pageOf(id) - 1];
   if (pn) fill(pn);
   const g = elOf(id), around = g && (g.closest("g.chord") || g), pg = g && g.closest(".page");
   if (!pg) return false;
@@ -5423,7 +6013,7 @@ async function saveInApp(ask) {
   }
 }
 async function savePdf() {
-  fillAll();
+  await allPages();
   const n = pdfName(S.only && parts().find((p) => p.getAttribute("id") === S.only));
   try {
     const x = await desktop.exportPdf(n);
@@ -5431,6 +6021,8 @@ async function savePdf() {
   } catch (e) {
     console.error(e);
     say("Das PDF lie\xDF sich nicht speichern. " + reason(e), true);
+  } finally {
+    S.all = false;
   }
 }
 async function printPages(f) {
@@ -6346,13 +6938,13 @@ async function keepScan(doc, name) {
 async function keepOpened(title) {
   const v = scan.view;
   if (!v || !v.key || S.docId !== v.id || S.name !== v.file) return;
-  const doc = S.doc, count = S.undo.length, name = title ? dated(v.date + " " + title + (v.part ? " - Teil " + v.part : "")) + ".musicxml" : v.file;
+  const doc = S.doc, step2 = S.undo[S.undo.length - 1], count = S.undo.length, name = title ? dated(v.date + " " + title + (v.part ? " - Teil " + v.part : "")) + ".musicxml" : v.file;
   try {
     const r = await desktop.storeScan({ key: v.key, name, data: asFile(asWritten(withBreaks(S.doc, null))), document: v.id });
     if (S.docId !== v.id) return;
     v.file = S.name = r.name;
     document.title = r.name + " \u2013 MyMusicScores";
-    if (S.doc === doc && S.undo.length === count) S.dirty = false;
+    if (S.doc === doc && S.undo.length === count && S.undo[count - 1] === step2) S.dirty = false;
     buttons();
   } catch (e) {
     console.error(e);
@@ -6376,6 +6968,8 @@ async function toReady(make) {
   } catch (e) {
     console.error(e);
     say("Das PDF lie\xDF sich nicht ablegen. " + reason(e), true);
+  } finally {
+    S.all = false;
   }
 }
 const pdfName = (p) => safe(base().replace(/ \(bearbeitet\)( \d+)?$/, "") + (p ? " - " + partName(p) : "")) + ".pdf";
@@ -6384,7 +6978,7 @@ async function readyPdf(p) {
   return pdfInfo(await desktop.makePdf(), { Title: (t || base()) + (n ? " - " + n : ""), Author: c, Keywords: n });
 }
 const viewToReady = () => toReady(async () => {
-  fillAll();
+  await allPages();
   const p = S.only && parts().find((p2) => p2.getAttribute("id") === S.only);
   return [{ name: pdfName(p), data: await readyPdf(p) }];
 });
@@ -7197,14 +7791,16 @@ function printParts(ps) {
   printPages(S.fmt.part);
 }
 const fillAll = () => {
+  whole();
+  S.all = true;
   let f;
   do {
     f = S.fit;
     [...$("pages").children].forEach(fill);
   } while (f !== S.fit);
 };
-function printView() {
-  fillAll();
+async function printView() {
+  await allPages();
   printPages(fmt());
 }
 addEventListener("beforeprint", () => {
@@ -7431,6 +8027,25 @@ $("ck3").onclick = () => D.bad();
 $("ck4").onclick = () => edit(fitBar);
 $("ck5").onclick = () => setCheck(false);
 const mac = /Mac/.test(navigator.platform);
+function closeFile() {
+  if (S.dirty && !confirm("Deine \xC4nderungen sind noch nicht gespeichert. Trotzdem schlie\xDFen?")) return;
+  stop();
+  setInput(false);
+  if (S.obs) S.obs.disconnect();
+  clearTimeout(kt);
+  Object.assign(S, { doc: null, raw: null, only: null, concert: false, sel: null, sel2: null, last: null, sign: null, undo: [], redo: [], dirty: false, pages: 0, svg: {}, fitKey: "", unchecked: 0, check: false, src: null, bad: null, name: "", docId: ++docCount });
+  scan.pdf = scan.view = null;
+  showScan(false);
+  scanBar();
+  $("pages").textContent = "";
+  $("pages").style.height = "";
+  document.title = "MyMusicScores";
+  $("start").hidden = false;
+  $("main").scrollTop = 0;
+  buttons();
+  buttonsPlay();
+  say("Bereit.");
+}
 function quit() {
   if (desktop) {
     desktop.close();
@@ -7447,7 +8062,7 @@ function quit() {
 }
 const E = (fn, ...a) => () => edit(() => fn(...a));
 const MENU = [
-  ["Datei", [["Neue Partitur \u2026", newScore, "", "any"], ["\xD6ffnen \u2026", () => $("file").click(), "Cmd O", "any"], ...desktop ? [["Notenbestand durchsuchen \u2026", libraryDialog, "Cmd \u21E7 O", "any"]] : [], ...desktop ? [["Scan oder PDF erkennen \u2026", pickScan, "", "any"]] : [], 0, ...desktop ? [["Speichern", () => save(), "Cmd S", "doc"], ["Speichern unter \u2026", () => save(true), "Cmd \u21E7 S", "doc"]] : [["Speichern als MusicXML", () => save(), "Cmd S", "doc"]], ["Einzelstimmen \u2026", partsDialog, "", "doc"], ...desktop ? [["Drucken \u2026", printView, "Cmd P", "file"], ["Als PDF sichern \u2026", savePdf, "", "file"], 0, ["PDF f\xFCrs iPad ablegen", viewToReady, "", "file"], ["Alle Einzelstimmen f\xFCrs iPad ablegen", partsToReady, "", "doc"], ["Ordner f\xFCr Noten, Scans und PDFs \u2026", () => guardAsync(() => folderDialog())(), "", "any"]] : [["Drucken oder als PDF sichern \u2026", printView, "Cmd P", "file"]], 0, ["Papierformat und Notengr\xF6\xDFe \u2026", D.paper, "", "file"], ["Titel und Komponist \u2026", D.meta, "", "doc"], 0, ["Programm beenden", quit, mac ? "Cmd Q" : "Alt F4", "any"]]],
+  ["Datei", [["Neue Partitur \u2026", newScore, "", "any"], ["\xD6ffnen \u2026", () => $("file").click(), "Cmd O", "any"], ...desktop ? [["Notenbestand durchsuchen \u2026", libraryDialog, "Cmd \u21E7 O", "any"], ["Datei schlie\xDFen", closeFile, "Cmd W", "open"]] : [], ...desktop ? [["Scan oder PDF erkennen \u2026", pickScan, "", "any"]] : [], 0, ...desktop ? [["Speichern", () => save(), "Cmd S", "doc"], ["Speichern unter \u2026", () => save(true), "Cmd \u21E7 S", "doc"]] : [["Speichern als MusicXML", () => save(), "Cmd S", "doc"]], ["Einzelstimmen \u2026", partsDialog, "", "doc"], ...desktop ? [["Drucken \u2026", printView, "Cmd P", "file"], ["Als PDF sichern \u2026", savePdf, "", "file"], 0, ["PDF f\xFCrs iPad ablegen", viewToReady, "", "file"], ["Alle Einzelstimmen f\xFCrs iPad ablegen", partsToReady, "", "doc"], ["Ordner f\xFCr Noten, Scans und PDFs \u2026", () => guardAsync(() => folderDialog())(), "", "any"]] : [["Drucken oder als PDF sichern \u2026", printView, "Cmd P", "file"]], 0, ["Papierformat und Notengr\xF6\xDFe \u2026", D.paper, "", "file"], ["Titel und Komponist \u2026", D.meta, "", "doc"], 0, ["Programm beenden", quit, mac ? "Cmd Q" : "Alt F4", "any"]]],
   ["Bearbeiten", [["R\xFCckg\xE4ngig", () => swap(S.undo, S.redo), "Cmd Z", "undo"], ["Wiederholen", () => swap(S.redo, S.undo), "Cmd \u21E7 Z", "redo"], 0, ["Ausschneiden", () => copy(true), "Cmd X"], ["Kopieren", () => copy(false), "Cmd C"], ["Einf\xFCgen", () => edit(paste), "Cmd V", "clip"], ["Ausgew\xE4hltes Zeichen l\xF6schen", deleteSign, "Entf", "sign"], ["Verschobenes Zeichen zur\xFCcksetzen", resetSign, "", "moved"], ["Note l\xF6schen (wird zur Pause)", E(del), "Entf"], ["Ganze Notenzeile ausw\xE4hlen", selectLine, "Cmd A", "doc"], 0, ["Transponieren \u2026", D.trans, "", "doc"]]],
   ["Noten", [["Noteneingabe", () => setInput(!S.input), "N", "doc"], 0, ["Halbton h\xF6her", E(shift, 1), "\u2191"], ["Halbton tiefer", E(shift, -1), "\u2193"], ["Oktave h\xF6her", E(shift, 12), "Cmd \u2191"], ["Oktave tiefer", E(shift, -12), "Cmd \u2193"], ["Andere Schreibweise (cis/des)", E(enharm)], 0, ["\u266F  Erh\xF6hen", E(alterTo, 1)], ["\u266D  Erniedrigen", E(alterTo, -1)], ["\u266E  Aufl\xF6sen", E(alterTo, 0)], 0, ["Haltebogen", E(tie), "T"], ["Kurzer Vorschlag", E(graceNote)], 0, ["Pause davor einschieben", E(pushIn)], ["Entfernen und aufr\xFCcken", E(takeOut), "\u21E7 Entf"], 0, ["Zweite Stimme eingeben", () => {
     setInput(true);
@@ -7479,7 +8094,7 @@ const MENU = [
   ["Hilfe", [["Kurzanleitung", D.help, "", "any"]]]
 ];
 const HINT = "Zuerst eine Note oder einen Takt anklicken.";
-const can = { any: () => true, doc: () => !!S.doc, file: () => !!(S.doc || S.raw), undo: () => S.undo.length > 0, redo: () => S.redo.length > 0, scan: () => !!S.doc && !!scan.view, sign: () => !!S.sign, moved: () => isMoved(), clip: () => !!S.clip && !!S.sel, only: () => !!S.only, score: () => !!S.doc && !S.only, sel: () => !!(S.doc && S.sel) };
+const can = { any: () => true, open: () => $("start").hidden, doc: () => !!S.doc, file: () => !!(S.doc || S.raw), undo: () => S.undo.length > 0, redo: () => S.redo.length > 0, scan: () => !!S.doc && !!scan.view, sign: () => !!S.sign, moved: () => isMoved(), clip: () => !!S.clip && !!S.sel, only: () => !!S.only, score: () => !!S.doc && !S.only, sel: () => !!(S.doc && S.sel) };
 const items = [];
 let openM = null;
 for (const [t, list] of MENU) {
@@ -7851,6 +8466,7 @@ addEventListener("keydown", (e) => {
   else if (cmd && S.pages && (k === "+" || k === "=" || k === "-")) f = () => zoom(k === "-" ? -10 : 10);
   else if (cmd && S.pages && k === "0") f = () => zoom(100 - S.zoom);
   else if (cmd && l === "o") f = () => e.shiftKey && desktop ? libraryDialog() : $("file").click();
+  else if (cmd && l === "w" && desktop) f = () => can.open() && closeFile();
   else if (cmd && l === "p") f = () => can.file() && printView();
   else if (k === " " && !e.target.matches("button") && S.pages) f = () => S.play ? stop() : start();
   else if ((k === "Delete" || k === "Backspace") && S.sign) f = deleteSign;
@@ -8124,6 +8740,7 @@ const viewToPdf = () => offerPdf(async () => {
   fillAll();
   const part = S.only && parts().find((p) => p.getAttribute('id') === S.only);
   const svgs = [...$('pages').children].map((page) => page.querySelector('svg').cloneNode(true));
+  S.all = false;
   return [finishedPdf(await pagesToPdf(svgs, { ...fmt() }, ''), part)];
 });
 const partsToPdf = (list) => offerPdf(async () => {
@@ -8293,20 +8910,12 @@ async function closePiece() {
   clearTimeout(saveTimer);
   saveTimer = 0;
   piece = null;
-  setInput(false);
   setSpan(false);
-  if (S.obs) S.obs.disconnect();
-  Object.assign(S, { doc: null, raw: null, only: null, concert: false, sel: null, sel2: null, last: null, sign: null, undo: [], redo: [], dirty: false, pages: 0, svg: {}, fitKey: '', check: false, src: null, bad: null, name: '', fromScanApp: false, docId: ++docCount });
-  $('pages').textContent = '';
+  S.dirty = S.fromScanApp = false;
   $('printbox').textContent = '';
   document.body.classList.remove('parts');
-  document.title = 'MyMusicScores';
+  closeFile();
   scanAppBar();
-  $('start').hidden = false;
-  $('main').scrollTop = 0;
-  buttons();
-  buttonsPlay();
-  say('Bereit.');
   await listPieces();
 }
 const day = (time) => new Date(time).toLocaleString('de-DE', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
