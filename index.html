@@ -105,6 +105,7 @@ body.input .page{cursor:crosshair}
 iframe{display:block;width:100%;height:100%;border:0}
 [hidden]{display:none!important}
 @media print{#work{display:block}#scanview,header,footer,#shade,.hint{display:none!important}body,html{display:block;height:auto;background:#fff}main{overflow:visible;padding:0}.page{margin:0;box-shadow:none;page-break-after:always;break-after:page;width:var(--pw)!important;height:var(--ph)!important}.page:last-child{page-break-after:auto;break-after:auto}body.parts main{display:none}body.parts #printbox{display:block}.page g.sel,.page g.sel *,.page g.last,.page g.last *,.page g.playing,.page g.playing *{fill:#000;color:#000}}
+.finish{border-collapse:collapse;width:100%;font-size:14px}.finish th{text-align:left;font-weight:600}.finish td,.finish th{padding:3px 10px 3px 0;vertical-align:top}.finish td:nth-child(2),.finish td:nth-child(3){white-space:nowrap}.scroll{max-height:50vh;overflow:auto;margin:10px 0}
 </style>
 <style>
 /* Ergänzungen für die Bedienung mit Fingern und Apple Pencil */
@@ -492,6 +493,8 @@ function setPaper(o, which) {
   Object.assign(F, o);
   S.fitKey = "";
   S.dirty = S.dirty || !!S.doc;
+  const old = [null, ...S.doc ? parts().map((p) => p.getAttribute("id")) : []].filter((id) => F === S.fmt.score === !id && satzOf(id));
+  if (old.length) quietly(() => old.forEach(unplan));
   if (same) {
     stop();
     load();
@@ -500,10 +503,15 @@ function setPaper(o, which) {
   }
   buttons();
   keep();
-  say(fmtName(F) + (which ? "" : S.only ? " f\xFCr alle Einzelstimmen" : S.doc && parts().length > 1 ? " f\xFCr die Partitur" : "") + ". " + (same ? shrunk() : ""));
+  say(fmtName(F) + (which ? "" : S.only ? " f\xFCr alle Einzelstimmen" : S.doc && parts().length > 1 ? " f\xFCr die Partitur" : "") + ". " + (old.length ? "F\xFCr dieses Format bitte neu finalisieren. " : "") + (same ? shrunk() : ""));
 }
+const limit = () => satzOf(S.only) ? 1.02 : 1.004;
+const wantSize = () => {
+  const s = satzOf(S.only);
+  return (s ? s.size : fmt().size || 100) / 100;
+};
 const shrunk = () => {
-  const want = (fmt().size || 100) / 100;
+  const want = wantSize();
   return S.fit < want - 4e-3 ? "Die Noten sind auf " + Math.round(S.fit * 100) + " % verkleinert, damit alle Zeilen auf die Seite passen. " + (S.fit < 0.5 && fmt().p !== "A3" ? "Besser lesbar ist ein gr\xF6\xDFeres Papier. " : "") : "";
 };
 function extents(x) {
@@ -745,6 +753,13 @@ function putPrint(m, type) {
   return e;
 }
 function withBreaks(d, pid) {
+  if (pid) [...d.documentElement.childNodes].forEach((c) => {
+    if (c.nodeType === 7 && c.target === PI && c.data.startsWith("satz ")) {
+      const [a, id, ...x] = c.data.split(" ");
+      if (id === pid) c.data = [a, "partitur", ...x].join(" ");
+      else c.remove();
+    }
+  });
   const br = breaksOf(pid);
   if (!Object.keys(br).length) return d;
   if (d === S.doc) d = d.cloneNode(true);
@@ -806,13 +821,10 @@ function ends(m) {
   }
   return t === extent(m);
 }
-function layout(d, br, h2, M, setNotes) {
-  S.shown = d;
-  S.keys = keyPlan(d);
-  const out = () => new XMLSerializer().serializeToString(d).replace(/<direction[\s>][\s\S]*?<\/direction>/g, (x) => x.replace(/<voice>[^<]*<\/voice>/, "")), own = Object.keys(br).map(Number).sort((a, b) => a - b);
+function prepared(d) {
   let cr = crowded(d);
-  if ((own.length || cr.length || earlyStops(d).length) && d === S.doc) {
-    d = S.shown = d.cloneNode(true);
+  if ((cr.length || earlyStops(d).length) && d === S.doc) {
+    d = d.cloneNode(true);
     cr = crowded(d);
   }
   earlyStops(d).forEach(([x, p]) => {
@@ -823,6 +835,14 @@ function layout(d, br, h2, M, setNotes) {
   for (const vs of cr) vs.forEach((ns, i) => ns.forEach((n) => {
     if (!kid(n, "stem") && !isRest(n)) put(n, mk("stem", i % 2 ? "down" : "up"));
   }));
+  return d;
+}
+const forVerovio = (d) => new XMLSerializer().serializeToString(d).replace(/<direction[\s>][\s\S]*?<\/direction>/g, (x) => x.replace(/<voice>[^<]*<\/voice>/, ""));
+function layout(d, br, h2, M, setNotes, fixed) {
+  S.keys = keyPlan(d);
+  const own = Object.keys(br).map(Number).sort((a, b) => a - b), out = () => forVerovio(d);
+  d = prepared(own.length && d === S.doc ? d.cloneNode(true) : d);
+  S.shown = d;
   if (!own.length) {
     setNotes(out(), "auto");
     return { breaks: "auto" };
@@ -833,12 +853,18 @@ function layout(d, br, h2, M, setNotes) {
   const pages = own.filter((i) => br[i] === "seite" && ms[i]);
   const smart = { breaks: "smart", breaksSmartSb: 0 };
   S.tk.setOptions(smart);
-  if (!pages.length) {
+  if (!pages.length && !fixed) {
     setNotes(out(), "smart");
     return smart;
   }
+  if (fixed && !S.only && own.length && (!S.trial || vast())) {
+    own.forEach((i) => ms[i] && putPrint(ms[i], br[i]));
+    S.tk.setOptions({ breaks: "encoded" });
+    setNotes(out(), "encoded");
+    return null;
+  }
   ms.forEach((m, i) => m.setAttribute("id", "mt" + i));
-  S.tk.setOptions({ pageHeight: 6e4 });
+  S.tk.setOptions({ pageHeight: 6e4, justifyVertically: false });
   setNotes(out(), "smart");
   const room = h2 - 2 * M, sys = [];
   let off = 0;
@@ -859,7 +885,7 @@ function layout(d, br, h2, M, setNotes) {
       top = s.a;
     }
   });
-  S.tk.setOptions({ pageHeight: h2, breaks: "encoded" });
+  S.tk.setOptions({ pageHeight: h2, breaks: "encoded", justifyVertically: fixed && !S.trial });
   setNotes(out(), "encoded");
   return null;
 }
@@ -879,13 +905,13 @@ function load() {
   readShifts();
   S.rests = {};
   if (S.only && !(S.doc && parts().some((p) => p.getAttribute("id") === S.only))) S.only = null;
-  const F = fmt(), [w, h2] = paper(), want = (F.size || 100) / 100, setNotes = (x, breaks) => {
+  const F = fmt(), [w, h2] = paper(), satz = satzOf(S.only), want = wantSize(), setNotes = (x, breaks) => {
     const t = performance.now();
     if (!(S.doc ? engrave(S.tk, x, S.keys, breaks) : S.tk.loadData(x))) throw new Error("Die Noten konnten nicht gesetzt werden.");
     ms = performance.now() - t;
   };
   let ms = 0;
-  const lines = S.doc ? (S.only ? parts().filter((p) => p.getAttribute("id") === S.only) : parts()).reduce((a, p) => a + staves(p), 0) : 0, key = [S.only, F.p, F.land, F.size, lines].join();
+  const lines = S.doc ? (S.only ? parts().filter((p) => p.getAttribute("id") === S.only) : parts()).reduce((a, p) => a + staves(p), 0) : 0, key = [S.only, F.p, F.land, F.size, lines, ...satz ? [satz.size, satz.gap] : []].join();
   let again = null;
   const go = (sc2) => {
     sc2 = Math.round(sc2 * 1e4) / 1e4;
@@ -894,10 +920,11 @@ function load() {
     S.svg = {};
     S.box = [W, H, M];
     S.tk.setOptions({ ...OPT, pageWidth: W, pageHeight: H, pageMarginTop: M, pageMarginBottom: M, pageMarginLeft: M, pageMarginRight: M, unit: S.only ? 8.5 : 7, inputFrom: S.doc ? "xml" : S.raw[1] });
+    S.tk.setOptions({ justifyVertically: !!satz && !S.trial, spacingStaff: satz ? satz.gap : 12, noJustification: !!(S.trial && S.trial.natural) });
     if (again) {
       S.tk.setOptions(again);
       S.tk.redoLayout();
-    } else if (S.doc) again = layout(S.only ? unnamed(viewDoc(S.only, S.multi)) : viewDoc(null), breaksOf(S.only), H, M, setNotes);
+    } else if (S.doc) again = layout(S.only ? unnamed(viewDoc(S.only, S.multi)) : viewDoc(null), S.trial ? S.trial.br : breaksOf(S.only), H, M, setNotes, !!satz);
     else setNotes(S.raw[0]);
     S.pages = S.tk.getPageCount();
     if (!S.pages) throw new Error("Die Datei enth\xE4lt keine Noten.");
@@ -912,9 +939,24 @@ function load() {
     return;
   }
   const old = S.doc && fitOf(key);
-  let sc = Math.min(want, old || Math.max(0.15, h2 * 0.93 / (lines * 150 || 1)));
+  let sc = satz && !(S.trial && S.trial.search) ? want : Math.min(want, old || Math.max(0.15, h2 * 0.93 / (lines * 150 || 1)));
   go(sc);
   S.unchecked = 0;
+  if (S.trial && !S.trial.search) {
+    S.fitKey = key;
+    laid();
+    return;
+  }
+  if (satz && !S.trial) {
+    for (let k = 0, x; k < 4 && (S.only || S.pages <= LONG) && (x = tooBig([...Array(S.pages).keys()].map((i) => i + 1), ...S.box)) > limit(); k++) go(S.fit / x * 0.985);
+    S.fitKey = key;
+    laid();
+    if (!S.only && S.pages > LONG) {
+      S.unchecked = 1;
+      setTimeout(checkFit, 400);
+    } else setTimeout(planSheets, 400);
+    return;
+  }
   if (old) S.unchecked = 1;
   else if (!lines || lines * 300 > h2 / sc) for (let k = 0, grown = false; k < 8; k++) {
     const n = S.pages, few = n > 4 && (k < 2 || n > LONG), [a, b] = filled(few ? [.../* @__PURE__ */ new Set([1, n >> 2, n >> 1, 3 * n >> 2])].filter(Boolean) : [...Array(n).keys()].map((x2) => x2 + 1), ...S.box), x = Math.max(a, b);
@@ -964,7 +1006,7 @@ function checkFit() {
 }
 function narrow() {
   const x = tooBig([...Array(S.pages).keys()].map((i) => i + 1), ...S.box);
-  if (!(x > 1.004) || S.fit <= 0.15) return false;
+  if (!(x > limit()) || S.fit <= 0.15) return false;
   smaller(x);
   return true;
 }
@@ -1055,11 +1097,11 @@ function fill(d) {
   if (!d.dataset.stale) return;
   if (S.fitKey && S.fit > 0.15 && (S.fit < 1 || S.doc && parts().length > 8) && !S.svg[+d.dataset.n] && !(S.sheets && S.sheets[d.dataset.n - 1].cut)) {
     const x = tooBig([+d.dataset.n], ...S.box), s = S.sheets && S.sheets[d.dataset.n - 1];
-    if (x > 1.004 && s) {
+    if (x > limit() && s) {
       measureSheet(s, svgOf(+d.dataset.n));
       s.cut = true;
       delete S.svg[+d.dataset.n];
-    } else if (x > 1.004) {
+    } else if (x > limit()) {
       smaller(x);
       draw();
       const q = $("pages").children[+d.dataset.n - 1];
@@ -2412,32 +2454,32 @@ function keyPlan(d) {
   if (!at.length) return { bars: null, mute: /* @__PURE__ */ new Set() };
   return { bars: at.some((i) => bars[i].length !== from - mute.size || bars[i].some((k) => k[1] !== bars[i][0][1])) ? bars : null, mute };
 }
-function ownKeys(mei, plan) {
+function ownKeys(mei, plan2) {
   let i = 0;
   return mei.replace(/<scoreDef\b[^>]*\/>|<scoreDef\b[\s\S]*?<\/scoreDef>|<measure\b/g, (x) => {
-    if (x !== "<measure") return i && plan[i] ? x.replace(/<keySig\b[^>]*\/>|<keySig\b[\s\S]*?<\/keySig>/g, "") : x;
-    const l = plan[i++];
+    if (x !== "<measure") return i && plan2[i] ? x.replace(/<keySig\b[^>]*\/>|<keySig\b[\s\S]*?<\/keySig>/g, "") : x;
+    const l = plan2[i++];
     return !l ? x : "<scoreDef><staffGrp>" + l.map(([n, f, c]) => '<staffDef n="' + n + '"><keySig sig="' + sigOf(f) + '"' + (c ? ' cancelaccid="before"' : "") + "/></staffDef>").join("") + "</staffGrp></scoreDef>" + x;
   });
 }
-function engrave(tk, xml, plan, breaks) {
-  if (!plan.bars) return tk.loadData(xml);
+function engrave(tk, xml, plan2, breaks) {
+  if (!plan2.bars) return tk.loadData(xml);
   tk.setOptions({ breaks: "none", inputFrom: "xml" });
   if (!tk.loadData(xml)) return false;
-  const mei = ownKeys(tk.getMEI(), plan.bars);
+  const mei = ownKeys(tk.getMEI(), plan2.bars);
   tk.setOptions({ breaks, inputFrom: "mei" });
   const ok = tk.loadData(mei);
   tk.setOptions({ inputFrom: "xml" });
   return ok;
 }
-function renderPage(tk, n, plan) {
+function renderPage(tk, n, plan2) {
   const svg = tk.renderToSVG(n);
-  if (!plan || plan.bars || !plan.mute.size) return svg;
+  if (!plan2 || plan2.bars || !plan2.mute.size) return svg;
   let no = 0;
   return svg.replace(/<g ([^>]*class="(measure|staff|keySig)\b)/g, (x, rest, c) => {
     if (c === "measure") no = 0;
     else if (c === "staff") no++;
-    else if (plan.mute.has(no)) return '<g display="none" ' + rest;
+    else if (plan2.mute.has(no)) return '<g display="none" ' + rest;
     return x;
   });
 }
@@ -2806,9 +2848,10 @@ function excerpt(s, free) {
   return { plan: keyPlan(x), xml: new XMLSerializer().serializeToString(x).replace(/<direction[\s>][\s\S]*?<\/direction>/g, (x2) => x2.replace(/<voice>[^<]*<\/voice>/, "")) };
 }
 function cutTk(x, box, more = {}) {
+  const satz = satzOf(null);
   if (!S.tk3) S.tk3 = new verovio.toolkit();
   const [W, H, M] = box;
-  S.tk3.setOptions({ ...OPT, breaks: "encoded", pageWidth: W, pageHeight: H, pageMarginTop: M, pageMarginBottom: M, pageMarginLeft: M, pageMarginRight: M, unit: 7, inputFrom: "xml", ...more });
+  S.tk3.setOptions({ ...OPT, breaks: "encoded", pageWidth: W, pageHeight: H, pageMarginTop: M, pageMarginBottom: M, pageMarginLeft: M, pageMarginRight: M, unit: 7, inputFrom: "xml", spacingStaff: satz ? satz.gap : 12, justifyVertically: !!satz && box[1] < 6e4, ...more });
   if (x ? !engrave(S.tk3, x.xml, x.plan, more.breaks || "encoded") : S.tk3.redoLayout()) throw new Error("Die Noten konnten nicht gesetzt werden.");
 }
 function cutSheet(s) {
@@ -2819,7 +2862,7 @@ function cutSheet(s) {
   let svg = renderPage(S.tk3, at, x.plan);
   for (let k = 0, b = S.box; k < 3; k++) {
     const q = sizeOf(svg, ...b);
-    if (!(q > 1.004)) break;
+    if (!(q > limit())) break;
     s.box = b = b.map((v) => Math.round(v * q / 0.985));
     cutTk(null, b);
     svg = renderPage(S.tk3, at, x.plan);
@@ -4109,7 +4152,11 @@ function noBreak() {
 }
 function noBreaks() {
   const br = breaksOf(S.only), p = S.only ? parts().find((p2) => p2.getAttribute("id") === S.only) : parts()[0];
-  if (!Object.keys(br).length) throw new Error("Hier gibt es keine eigenen Umbr\xFCche.");
+  const was = unplan(S.only);
+  if (!Object.keys(br).length) {
+    if (was) return;
+    throw new Error("Hier gibt es keine eigenen Umbr\xFCche.");
+  }
   for (const i in br) breakAt(kids(p, "measure")[i], null);
 }
 const marksOf = () => {
@@ -7309,14 +7356,14 @@ function mergeLines(lines) {
   for (const st of new Set(out.map((l) => l.staff))) {
     const own = out.filter((l) => l.staff === st), base2 = own.slice(0, 2);
     for (const l of own.slice(2)) {
-      const notes = l.list.filter((e) => !e.rest), plan = [];
+      const notes = l.list.filter((e) => !e.rest), plan2 = [];
       for (const e of notes) {
-        const b = e.at == null ? null : base2.find((b2) => b2.list.every((x) => x.at != null) && !b2.list.concat(plan.filter((p) => p.b === b2).map((p) => p.e)).some((x) => !x.rest && Math.abs(x.at - e.at) < FAR));
+        const b = e.at == null ? null : base2.find((b2) => b2.list.every((x) => x.at != null) && !b2.list.concat(plan2.filter((p) => p.b === b2).map((p) => p.e)).some((x) => !x.rest && Math.abs(x.at - e.at) < FAR));
         if (!b) break;
-        plan.push({ b, e });
+        plan2.push({ b, e });
       }
-      if (plan.length < notes.length) continue;
-      plan.forEach(({ b, e }) => {
+      if (plan2.length < notes.length) continue;
+      plan2.forEach(({ b, e }) => {
         b.list = b.list.filter((x) => !(x.rest && Math.abs(x.at - e.at) < FAR));
         b.list.push(e);
         b.list.sort((x, y) => x.at - y.at);
@@ -7345,8 +7392,8 @@ function suggestions(x) {
     const key = c.map((w) => sounding(w.steps).map((e) => (e.rest ? "r" : e.id) + ":" + Math.round(e.d * 1e3)).join(" ")).join("|");
     if (seen.has(key)) continue;
     seen.add(key);
-    const plan = lines.map((l, i) => ({ voice: l.voice, staff: l.staff, steps: c[i].steps.map(({ e, ...s }) => e ? { ...s, i: e.i } : s) }));
-    out.push({ plan, cost: sum(c), text: planText(c, x, merged) });
+    const plan2 = lines.map((l, i) => ({ voice: l.voice, staff: l.staff, steps: c[i].steps.map(({ e, ...s }) => e ? { ...s, i: e.i } : s) }));
+    out.push({ plan: plan2, cost: sum(c), text: planText(c, x, merged) });
   }
   return out;
 }
@@ -7392,15 +7439,15 @@ function planText(ways, x, merged) {
   const s = out.join("; ");
   return s ? s[0].toUpperCase() + s.slice(1) : "Noten neu ordnen";
 }
-function applyPlan(m, plan) {
-  const { div, all, tail } = readBar(m), used = /* @__PURE__ */ new Set(), { nom } = plan, lost = [], out = [];
+function applyPlan(m, plan2) {
+  const { div, all, tail } = readBar(m), used = /* @__PURE__ */ new Set(), { nom } = plan2, lost = [], out = [];
   const fresh2 = (t, q, like) => splitGap(t, q).map((d) => rests(d, div, like)[0]);
   if (all.length) {
     const top = (c) => ["attributes", "print", "barline"].includes(c.localName);
     out.push(...all[0].lead.filter(top));
     all[0].lead = all[0].lead.filter((c) => !top(c));
   }
-  plan.lines.forEach((l, k) => {
+  plan2.lines.forEach((l, k) => {
     const like = all[l.steps.find((s) => s.i != null).i].notes[0];
     if (k) {
       const b = mk("backup");
@@ -7490,7 +7537,7 @@ function useFix(x, f) {
   goBad(l.find((y) => y.i > i || y.i === i && y.p > p) || l[0]);
   say(t + "Weiter mit: " + $("checkt").textContent + ".");
 }
-function barDoc(m, plan) {
+function barDoc(m, plan2) {
   const root = S.doc.documentElement.cloneNode(false), list = mk("part-list"), sp = mk("score-part"), part = mk("part"), c = context(m), b = m.cloneNode(true);
   sp.setAttribute("id", "P1");
   sp.append(mk("part-name", ""));
@@ -7523,15 +7570,15 @@ function barDoc(m, plan) {
   }
   Object.values(clef).forEach((q) => a.append(q.cloneNode(true)));
   b.prepend(a);
-  applyPlan(b, plan);
+  applyPlan(b, plan2);
   return new XMLSerializer().serializeToString(root);
 }
-function barImage(m, plan) {
+function barImage(m, plan2) {
   if (!S.tk2) {
     S.tk2 = new verovio.toolkit();
     S.tk2.setOptions({ breaks: "none", adjustPageHeight: true, adjustPageWidth: true, pageWidth: 6e3, pageMarginTop: 20, pageMarginBottom: 20, pageMarginLeft: 20, pageMarginRight: 20, scale: 32, header: "none", footer: "none", inputFrom: "xml", svgViewBox: false });
   }
-  return S.tk2.loadData(barDoc(m, plan)) ? S.tk2.renderToSVG(1) : "";
+  return S.tk2.loadData(barDoc(m, plan2)) ? S.tk2.renderToSVG(1) : "";
 }
 let shownFix = null;
 function fixBar(x) {
@@ -7560,6 +7607,417 @@ function fixBar(x) {
     }
     box.append(h("button", { class: "fix", title: "Diesen Vorschlag \xFCbernehmen", onclick: () => useFix(x, f) }, pic, h("span", null, (l.length > 1 ? i + 1 + ". " : "") + f.text)));
   });
+}
+const FIN = {
+  press: 1.05,
+  /* so weit rückt Verovio eine Zeile noch zusammen */
+  tight: 8,
+  /* engster Abstand der Notenzeilen in Partituren, sonst 12 */
+  sizes: { score: [100, 97, 94, 91, 88], part: [112, 108, 104, 100, 96], solo: [131, 126, 121, 117, 113, 109, 105, 100] },
+  page: 30,
+  /* Kosten einer Seite; alles andere wird daran gemessen */
+  turn: [[3, 0], [2, 3], [1.2, 9], [0.7, 20], [0, 40]],
+  /* ab so vielen Sekunden Pause kostet Blättern so viel */
+  small: 2.5
+  /* je Prozent unter der normalen Größe */
+};
+function barSizes(svg, rests2, index) {
+  const l = [];
+  for (const row of svg.split(/<g [^>]*class="system"[^>]*>/).slice(1)) {
+    let left = null;
+    row.split(/(?=<g [^>]*class="measure\b)/).slice(1).forEach((x) => {
+      const lines = [...x.matchAll(/<g [^>]*class="staff\b[^>]*>\s*<path d="M(-?[\d.]+) (-?[\d.]+) L(-?[\d.]+) /g)];
+      let i = null;
+      for (const t of x.matchAll(/\bid="([^"]+)"/g)) if ((i = index.get(t[1])) != null) break;
+      if (i == null || !lines.length) return;
+      const e = extents(x), right = +lines[0][3], start2 = left == null;
+      if (start2) left = +lines[0][1];
+      l.push({ i, n: rests2[i] || 1, w: right - left, start: start2, top: +lines[0][2] - e.y0, bot: e.y1 - +lines[lines.length - 1][2] });
+      left = right;
+    });
+  }
+  return l;
+}
+function barIndex() {
+  const o = /* @__PURE__ */ new Map();
+  kids(S.shown.querySelector("score-partwise > part"), "measure").forEach((m, i) => {
+    o.set(m.getAttribute("id"), i);
+    m.querySelectorAll("note").forEach((n) => o.set(n.getAttribute("id"), i));
+  });
+  return o;
+}
+const vast = () => !S.only && S.doc && parts().length * parts()[0].children.length > 4e3;
+const satzPis = () => [...S.doc.documentElement.childNodes].filter((c) => c.nodeType === 7 && c.target === PI && c.data.startsWith("satz "));
+function satzOf(pid) {
+  if (S.trial) return S.trial.satz;
+  if (!S.doc) return null;
+  const x = satzPis().find((c) => c.data.split(" ")[1] === (pid || "partitur"));
+  if (!x) return null;
+  const [, , size, gap] = x.data.split(" ");
+  return { size: +size || 100, gap: +gap || 12 };
+}
+function silences(p) {
+  const ms = kids(p, "measure"), lead2 = [], trail = [], full = [];
+  let bpm = 100;
+  ms.forEach((m, i) => {
+    const t = m.querySelector("sound[tempo]");
+    if (t && +t.getAttribute("tempo") > 0) bpm = +t.getAttribute("tempo");
+    const c = context(m), len = c.beats * 4 / c.type, on = onsets(m).filter(([n]) => !isRest(n) && !isGrace(n));
+    let a = 1 / 0, b = 0;
+    on.forEach(([n, x]) => {
+      a = Math.min(a, x / c.div);
+      b = Math.max(b, (x + dur(n)) / c.div);
+    });
+    const k = 60 / bpm;
+    full[i] = !on.length;
+    lead2[i] = (on.length ? a : len) * k;
+    trail[i] = (on.length ? Math.max(0, len - b) : len) * k;
+  });
+  return ms.map((_, i) => {
+    let s = 0;
+    for (let k = i - 1; k >= 0 && s < 20; k--) {
+      s += trail[k];
+      if (!full[k]) break;
+    }
+    for (let k = i; k < ms.length && s < 20; k++) {
+      s += lead2[k];
+      if (!full[k]) break;
+    }
+    return s;
+  });
+}
+const turnCost = (s) => FIN.turn.find((x) => s >= x[0])[1];
+function survey(pid) {
+  const ps = pid ? parts().filter((p) => p.getAttribute("id") === pid) : parts(), ms = kids(ps[0], "measure"), lines = rowsNow();
+  kids(S.shown.querySelector("score-partwise > part"), "measure").forEach((m, i) => m.setAttribute("id", "mt" + i));
+  let bars;
+  const acc = [];
+  if (vast()) bars = [].concat(...[...Array(S.pages).keys()].map((i) => barSizes(svgOf(i + 1), S.rests, barIndex())));
+  else {
+    S.tk.setOptions({ breaks: "none" });
+    if (!engrave(S.tk, forVerovio(S.shown), S.keys, "none")) throw new Error("Die Noten konnten nicht gesetzt werden.");
+    bars = barSizes(S.tk.renderToSVG(1), S.rests, barIndex());
+  }
+  ps.forEach((p) => {
+    let f = 0;
+    kids(p, "measure").forEach((m, i) => {
+      for (const a of kids(m, "attributes")) for (const k of kids(a, "key")) f = Math.abs(+txt(k, "fifths") || 0);
+      acc[i] = Math.max(acc[i] || 0, f);
+    });
+  });
+  const quiet = ps.length === 1 ? silences(ps[0]) : null, at = new Map(bars.map((b, k) => [b.i, k])), kind = pid ? "stimme" : "partitur";
+  let volta2 = false;
+  bars.forEach((b, k) => {
+    const m = ms[b.i], start2 = ps[0] && m.querySelector("ending[type=start]");
+    b.head = 700 + (acc[b.i] ? 110 + 170 * acc[b.i] : 0);
+    if (k && b.start) b.w = Math.max(b.w / 3, b.w - b.head);
+    b.quiet = quiet ? quiet[b.i] : 0;
+    b.inside = volta2 && !start2;
+    if (start2) volta2 = true;
+    if (ms[b.i + b.n - 1].querySelector("ending[type=stop],ending[type=discontinue]")) volta2 = false;
+    const x = k && piOf(m, kind).find((e) => !/ auto$/.test(e.data));
+    b.own = x ? x.data.split(" ")[2] : null;
+    b.mark = !!parts()[0] && !!kids(parts()[0], "measure")[b.i].querySelector("rehearsal");
+  });
+  const y = { bars, at, real: /* @__PURE__ */ new Map(), gaps: /* @__PURE__ */ new Map(), never: /* @__PURE__ */ new Set(), press: FIN.press, gap: 0, tall: [], title: 0, left: 0 };
+  learn(y, lines, ps.length > 1);
+  y.lines = lines;
+  if (vast()) {
+    const wide = (S.box[0] - 2 * S.box[2]) * 10 - y.left, full = lines.map((q, n) => {
+      const a = y.at.get(q.i), b = lines[n + 1] ? y.at.get(lines[n + 1].i) : bars.length;
+      return bars.slice(a, b).reduce((s, x) => s + x.w, bars[a].head) / wide;
+    }).filter((x) => x < 1.2);
+    y.press = Math.max(1, ...full);
+  }
+  return y;
+}
+function rowsNow() {
+  const l = [], index = barIndex();
+  for (let n = 1; n <= S.pages; n++) svgOf(n).split(/<g [^>]*class="system"[^>]*>/).slice(1).forEach((x) => {
+    const e = extents(x);
+    let i = null;
+    for (const t of x.matchAll(/\bid="([^"]+)"/g)) if ((i = index.get(t[1])) != null) break;
+    const p = /<g [^>]*class="staff\b[^>]*>\s*<path d="M(-?[\d.]+) /.exec(x);
+    l.push({ page: n, i, y0: e.y0, y1: e.y1, x1: e.x1, left: p ? +p[1] : 0 });
+  });
+  return l;
+}
+function learn(y, rows, score) {
+  let sum = 0, c = 0;
+  y.title = rows[0].y0;
+  rows.forEach((r, k) => {
+    const a = y.at.get(r.i), nx = rows[k + 1], b = nx ? y.at.get(nx.i) : y.bars.length;
+    if (a == null || b == null) return;
+    y.real.set(a + " " + b, r.y1 - r.y0);
+    y.left = Math.max(k ? y.left : 0, k ? r.left : 0);
+    if (score) for (let q = a; q < b; q++) y.tall[q] = r.y1 - r.y0;
+    if (nx && nx.page === r.page) {
+      const g = nx.y0 - r.y1;
+      y.gaps.set(a + " " + b, g);
+      sum += g;
+      c++;
+    }
+  });
+  if (!y.gap) y.gap = c ? sum / c : 850;
+}
+function divide(y, box, o) {
+  const [W, H, M] = box, B = y.bars, N = B.length, wide = (W - 2 * M) * 10 - y.left, room = (H - 2 * M) * 10, best = [/* @__PURE__ */ new Map([[0, { c: 0 }]])];
+  const line2 = (i, j, w) => {
+    const r = w / wide, last = j === N;
+    let c = last ? r < 0.35 ? 3 : 0 : 4 * Math.pow(Math.max(0, 1 - r) / 0.25, 2);
+    if (r > 1) c += j - i > 1 ? 30 * (r - 1) : 20;
+    if (!last) {
+      if (B[j].inside) c += 40;
+      if (B[j].mark) c -= 1.5;
+    }
+    return c;
+  };
+  const tall = (i, j, top, bot, t) => y.real.get(i + " " + j) || (t || top + bot);
+  const pagesFrom = (i0) => {
+    const out = /* @__PURE__ */ new Map();
+    let row = /* @__PURE__ */ new Map([[i0, { c: 0, h: i0 ? 0 : y.title, from: null }]]);
+    for (let n = 1; n < 60 && row.size; n++) {
+      const next = /* @__PURE__ */ new Map();
+      for (const [i, s] of row) {
+        let w = B[i].head, top = 0, bot = 0, t = 0;
+        const g = n > 1 ? y.gaps.get(s.i + " " + i) || y.gap : 0;
+        for (let j = i + 1; j <= N; j++) {
+          const b = B[j - 1];
+          if (j - 1 > i && b.own) break;
+          w += b.w;
+          top = Math.max(top, b.top);
+          bot = Math.max(bot, b.bot);
+          t = Math.max(t, y.tall[j - 1] || 0);
+          if ((w > wide * y.press || y.never.has(i + " " + j)) && j - 1 > i) break;
+          const h2 = s.h + g + tall(i, j, top, bot, t);
+          if (h2 > room * 1.002 && n > 1) break;
+          const c = s.c + line2(i, j, w) + (h2 > room * 1.002 ? 60 + 400 * (h2 / room - 1) : 0), old = next.get(j);
+          if (!old || c < old.c) next.set(j, { c, h: h2, i, from: s });
+        }
+      }
+      for (const [j, s] of next) {
+        const full = s.h / room;
+        let c = FIN.page + s.c + (j === N ? full < 0.3 ? 8 * (1 - full) : 0 : 10 * Math.pow(1 - Math.min(1, full), 2));
+        const old = out.get(j);
+        if (!old || c < old.c) out.set(j, { c, s });
+      }
+      row = new Map([...next].filter(([j]) => j < N && B[j].own !== "seite"));
+    }
+    return out;
+  }, memo = /* @__PURE__ */ new Map();
+  let win = null;
+  const list = (e, p) => {
+    const pages = [];
+    for (let k = p, j = N; k > 0; k--) {
+      const x = best[k].get(j), l = [];
+      for (let s = x.s; s && s.i != null; s = s.from) l.unshift(s.i);
+      pages.unshift(l);
+      j = x.i;
+    }
+    return pages;
+  };
+  for (let p = 1; p < 400 && best[p - 1].size; p++) {
+    const now = /* @__PURE__ */ new Map();
+    for (const [i, e2] of best[p - 1]) if (i < N) {
+      if (!memo.has(i)) memo.set(i, pagesFrom(i));
+      for (const [j, q] of memo.get(i)) {
+        let c = e2.c + q.c;
+        if (j < N && o.turn && (o.turn === "jede" || p % 2)) c += turnCost(B[j].quiet);
+        const old = now.get(j);
+        if (!old || c < old.c) now.set(j, { c, i, s: q.s });
+      }
+    }
+    best.push(now);
+    const e = now.get(N);
+    if (e) {
+      if (!win || e.c < win.cost) win = { cost: e.c, p };
+      else if (p > win.p + 2) break;
+    }
+  }
+  return win && { cost: win.cost, pages: list(null, win.p) };
+}
+const breaksFrom = (y, pages) => {
+  const br = {};
+  pages.forEach((l, p) => l.forEach((k, n) => {
+    if (k) br[y.bars[k].i] = n ? "zeile" : "seite";
+  }));
+  return br;
+};
+async function plan(pid, o) {
+  const solo2 = !pid && parts().length === 1 && staves(parts()[0]) === 1, one = pid || solo2;
+  const shown2 = S.laid && S.laid.doc === S.doc && S.laid.only === pid && !S.trial && !S.sheets && !S.unchecked && S.laid.key === S.fitKey;
+  S.trial = null;
+  S.only = pid;
+  const F = fmt(), base2 = F.size || 100, view2 = async (br, satz, search, natural) => {
+    await tick();
+    S.trial = { br, satz, search, natural };
+    S.fitKey = "";
+    load();
+    S.unchecked = 0;
+  };
+  if (!shown2) {
+    S.fitKey = "";
+    load();
+    S.unchecked = 0;
+  }
+  const was = S.pages, from = S.fit, had = satzOf(pid);
+  let gap = 12, scale = base2 / 100;
+  if (one) await view2({}, { size: base2, gap });
+  else {
+    if (shown2 && !had) scale = from;
+    else {
+      await view2({}, { size: base2, gap }, true);
+      scale = S.fit;
+    }
+    if (scale < base2 / 100 - 4e-3) {
+      await view2({}, { size: base2, gap: FIN.tight }, true);
+      if (S.fit > scale * 1.03) {
+        scale = S.fit;
+        gap = FIN.tight;
+      } else await view2({}, { size: scale * 100, gap });
+    } else if (shown2 && !had) await view2({}, { size: base2, gap });
+  }
+  if (vast()) await view2({}, { size: Math.round(scale * 1e4) / 100, gap }, false, true);
+  const y = survey(pid), [w, h2] = paper(), m0 = PAPER[F.p][2], boxOf2 = (z) => [Math.round(w / z), Math.round(h2 / z), Math.min(500, Math.round(m0 / z))];
+  let best = null;
+  const tries = [];
+  for (let k = 0; k < 12; k++) {
+    best = null;
+    for (const z of solo2 && !F.size ? FIN.sizes.solo : one ? FIN.sizes.part : FIN.sizes.score) {
+      const s = Math.round((one ? base2 : scale * 100) * z) / 100, d = divide(y, boxOf2(s / 100), o);
+      if (!d) continue;
+      const n = d.pages.length;
+      d.cost += solo2 && !F.size ? Math.max(0, 121 - z) * 0.8 : one ? z < 100 ? (100 - z) * FIN.small : (100 - z) * 0.3 : (100 - s) * Math.max(1, was / 10) + Math.max(0, n - was) * 40 - n * (FIN.page - 3);
+      d.size = s;
+      if (!best || d.cost < best.cost) best = d;
+    }
+    if (!best) throw new Error("F\xFCr \u201E" + (pid ? partName(parts().find((p) => p.getAttribute("id") === pid)) : "Partitur") + "\u201C wurde keine Einteilung gefunden.");
+    const br = breaksFrom(y, best.pages), satz = { size: best.size, gap };
+    await view2(br, satz);
+    const rows = rowsNow();
+    learn(y, rows, !one);
+    const [W, H, M] = S.box, room = (H - 2 * M) * 10, wide = (W - 1.5 * M) * 10, starts = best.pages.flat();
+    let more = 0, over = 0;
+    rows.forEach((q, n) => {
+      const b = y.at.get(q.i), a = n ? y.at.get(rows[n - 1].i) : null;
+      over = Math.max(over, q.y1 / room, q.x1 / wide);
+      if (!n) return;
+      if (!br[q.i] && b != null) {
+        const k2 = starts.filter((x) => x < b).pop(), e = starts.find((x) => x > b), end = e == null ? y.bars.length : e;
+        more++;
+        y.never.add(k2 + " " + end);
+        const w2 = y.bars.slice(k2, end).reduce((s, x) => s + x.w, y.bars[k2].head) / ((W - 2 * M) * 10 - y.left);
+        y.press = Math.max(0.93, Math.min(y.press, w2 - 4e-3));
+      } else if (q.page !== rows[n - 1].page && br[q.i] !== "seite") {
+        more++;
+        y.gaps.set(a + " " + b, (y.gaps.get(a + " " + b) || y.gap) + 300);
+        y.gap *= 1.06;
+      }
+    });
+    tries.push({ br, satz, rows, pages: S.pages, planned: best.pages.length, cost: best.cost + more * 25 + Math.max(0, S.pages - best.pages.length) * 2 * FIN.page + Math.max(0, over - 1.004) * 2e3, good: !more && over <= 1.004, more, over });
+    if (tries[k].good || k > 1 && S.laid.ms > SLOW) break;
+    if (over > 1.004 && k > 3) scale *= 0.985;
+  }
+  best = tries.reduce((a, b) => b.cost < a.cost ? b : a);
+  if (!best.good && one && y.lines[y.lines.length - 1].page < best.pages) {
+    const br = {};
+    y.lines.forEach((q, n) => {
+      if (n) br[q.i] = q.page === y.lines[n - 1].page ? "zeile" : "seite";
+    });
+    await view2(br, { size: base2, gap: 12 });
+    const rows = rowsNow();
+    if (S.pages < best.pages) best = { br, satz: S.trial.satz, rows, pages: S.pages, planned: S.pages };
+  }
+  const turns = best.rows.filter((r, k) => k && r.page !== best.rows[k - 1].page).map((r) => ({ i: r.i, page: r.page - 1, sec: (y.bars[y.at.get(r.i)] || {}).quiet || 0 }));
+  return { pid, was, from, turns, ...best };
+}
+function unplan(pid) {
+  const kind = pid ? "stimme" : "partitur";
+  let any = false;
+  satzPis().filter((c) => c.data.split(" ")[1] === (pid || "partitur")).forEach((c) => {
+    c.remove();
+    any = true;
+  });
+  for (const p of parts()) if (!pid || p.getAttribute("id") === pid) kids(p, "measure").forEach((m) => piOf(m, kind).forEach((c) => {
+    if (/ auto$/.test(c.data)) {
+      c.remove();
+      any = true;
+    }
+  }));
+  return any;
+}
+function usePlan(r) {
+  unplan(r.pid);
+  const kind = r.pid ? "stimme" : "partitur", root = S.doc.documentElement;
+  root.insertBefore(S.doc.createProcessingInstruction(PI, "satz " + (r.pid || "partitur") + " " + r.satz.size + " " + r.satz.gap), root.firstChild);
+  for (const p of parts()) if (!r.pid || p.getAttribute("id") === r.pid) {
+    const ms = kids(p, "measure");
+    for (const i in r.br) if (ms[i]) ms[i].insertBefore(S.doc.createProcessingInstruction(PI, "umbruch " + kind + " " + r.br[i] + " auto"), ms[i].firstChild);
+  }
+}
+async function finish(list, o) {
+  stop();
+  const only = S.only, main = $("main"), top = main.scrollTop, done = [], bad = [];
+  let halt = false, text;
+  dialog("F\xFCr den Druck finalisieren", [text = h("p", { role: "status" }, "Das Layout wird berechnet \u2026")], null, null);
+  $("cancel").textContent = "Abbrechen";
+  $("cancel").onclick = () => {
+    halt = true;
+    text.textContent = "Wird abgebrochen \u2026";
+  };
+  finish.busy = true;
+  try {
+    for (const pid of list) {
+      const name = pid ? partName(parts().find((p) => p.getAttribute("id") === pid)) : "Partitur";
+      text.textContent = name + (list.length > 1 ? " (" + (done.length + bad.length + 1) + " von " + list.length + ")" : "") + " wird berechnet \u2026";
+      await tick();
+      if (halt) break;
+      try {
+        done.push({ name, ...await plan(pid, o) });
+      } catch (e) {
+        console.error(e);
+        bad.push(name);
+      }
+    }
+  } finally {
+    finish.busy = false;
+    S.trial = null;
+    S.only = only;
+    S.fitKey = "";
+  }
+  if (halt || !done.length) {
+    load();
+    draw();
+    closeDlg();
+    say(halt ? "Abgebrochen. Es wurde nichts ver\xE4ndert." : "Das Layout lie\xDF sich nicht berechnen. Es wurde nichts ver\xE4ndert.", !halt);
+    return null;
+  }
+  const ok = edit(() => done.forEach(usePlan));
+  main.scrollTop = top;
+  closeDlg();
+  if (ok) finishReport(done, bad, o);
+  return ok ? done : null;
+}
+const plural = (n, a, b) => n + " " + (n === 1 ? a : b);
+function finishReport(done, bad, o) {
+  const turn = (r) => {
+    if (!o.turn || !r.pid && parts().length > 1) return "";
+    const l = r.turns.filter((t2) => o.turn === "jede" || t2.page % 2 && r.pages > 2), no = l.filter((t2) => t2.sec < 1.2);
+    return !l.length ? "kein Bl\xE4ttern" : !no.length ? "Bl\xE4ttern immer in Pausen" : "keine Pause zum Bl\xE4ttern nach Seite " + no.map((t2) => t2.page).join(", ");
+  };
+  const t = h("table", { className: "finish" }, h("tr", null, ...["", "Seiten", "Noten", "Bl\xE4ttern"].map((x) => h("th", null, x))), ...done.map((r) => h("tr", null, h("td", null, r.name), h("td", null, (r.was === r.pages ? "" : r.was + " \u2192 ") + r.pages), h("td", null, Math.round(r.satz.size) + " %"), h("td", null, turn(r)))));
+  dialog("Fertig f\xFCr den Druck", [h("p", null, plural(done.length, "Ansicht ist", "Ansichten sind") + " neu eingeteilt. \u201ER\xFCckg\xE4ngig\u201C stellt das alte Layout wieder her." + (bad.length ? " Nicht berechnet: " + bad.join(", ") + "." : "")), h("div", { className: "scroll" }, t), h("p", null, "Nach gr\xF6\xDFeren \xC4nderungen an den Noten finalisiere noch einmal.")], null, null);
+}
+function finishDialog() {
+  const all = parts(), many = all.length > 1, own = S.only && all.find((p) => p.getAttribute("id") === S.only);
+  const what = many ? [{ name: "w", label: "Was", type: "select", value: own ? "diese" : "stimmen", options: [...own ? [["diese", "diese Einzelstimme (" + partName(own) + ")"]] : [], ["stimmen", "alle Einzelstimmen"], ["partitur", "Partitur"], ["alles", "Partitur und alle Einzelstimmen"]] }] : [];
+  const had = satzPis().length;
+  dialog("F\xFCr den Druck finalisieren", [h("p", null, "Teilt Zeilen und Seiten neu ein: gleichm\xE4\xDFig gef\xFCllt, ohne fast leere letzte Seite, in Einzelstimmen mit Seitenenden in Pausen. Eigene Umbr\xFCche bleiben erhalten."), ...what, { name: "t", label: "Gebl\xE4ttert wird", type: "select", value: "jede", options: [["jede", "nach jeder Seite (iPad oder einzelne Bl\xE4tter)"], ["doppelt", "nach jeder zweiten Seite (Vorder- und R\xFCckseite, wie im Heft)"], ["", "Wendestellen nicht beachten"]] }], "Finalisieren", (v) => {
+    const ids = all.map((p) => p.getAttribute("id")), w = many ? v.w : "partitur";
+    setTimeout(() => finish(w === "diese" ? [S.only] : w === "stimmen" ? ids : w === "alles" ? [null, ...ids] : [null], { turn: v.t }), 0);
+  }, had ? [["Finalisieren zur\xFCcknehmen", () => edit(() => {
+    [null, ...all.map((p) => p.getAttribute("id"))].forEach(unplan);
+  }, "Das berechnete Layout ist entfernt.")]] : []);
 }
 let dlgDone = null;
 function h(tag, props, ...kidsList) {
@@ -8085,7 +8543,7 @@ function quit() {
 }
 const E = (fn, ...a) => () => edit(() => fn(...a));
 const MENU = [
-  ["Datei", [["Neue Partitur \u2026", newScore, "", "any"], ["\xD6ffnen \u2026", () => $("file").click(), "Cmd O", "any"], ...desktop ? [["Notenbestand durchsuchen \u2026", libraryDialog, "Cmd \u21E7 O", "any"], ["Datei schlie\xDFen", closeFile, "Cmd W", "open"]] : [], ...desktop ? [["Scan oder PDF erkennen \u2026", pickScan, "", "any"]] : [], 0, ...desktop ? [["Speichern", () => save(), "Cmd S", "doc"], ["Speichern unter \u2026", () => save(true), "Cmd \u21E7 S", "doc"]] : [["Speichern als MusicXML", () => save(), "Cmd S", "doc"]], ["Einzelstimmen \u2026", partsDialog, "", "doc"], ...desktop ? [["Drucken \u2026", printView, "Cmd P", "file"], ["Als PDF sichern \u2026", savePdf, "", "file"], 0, ["PDF f\xFCrs iPad ablegen", viewToReady, "", "file"], ["Alle Einzelstimmen f\xFCrs iPad ablegen", partsToReady, "", "doc"], ["Ordner f\xFCr Noten, Scans und PDFs \u2026", () => guardAsync(() => folderDialog())(), "", "any"]] : [["Drucken oder als PDF sichern \u2026", printView, "Cmd P", "file"]], 0, ["Papierformat und Notengr\xF6\xDFe \u2026", D.paper, "", "file"], ["Titel und Komponist \u2026", D.meta, "", "doc"], 0, ["Programm beenden", quit, mac ? "Cmd Q" : "Alt F4", "any"]]],
+  ["Datei", [["Neue Partitur \u2026", newScore, "", "any"], ["\xD6ffnen \u2026", () => $("file").click(), "Cmd O", "any"], ...desktop ? [["Notenbestand durchsuchen \u2026", libraryDialog, "Cmd \u21E7 O", "any"], ["Datei schlie\xDFen", closeFile, "Cmd W", "open"]] : [], ...desktop ? [["Scan oder PDF erkennen \u2026", pickScan, "", "any"]] : [], 0, ...desktop ? [["Speichern", () => save(), "Cmd S", "doc"], ["Speichern unter \u2026", () => save(true), "Cmd \u21E7 S", "doc"]] : [["Speichern als MusicXML", () => save(), "Cmd S", "doc"]], ["Einzelstimmen \u2026", partsDialog, "", "doc"], ...desktop ? [["Drucken \u2026", printView, "Cmd P", "file"], ["Als PDF sichern \u2026", savePdf, "", "file"], 0, ["PDF f\xFCrs iPad ablegen", viewToReady, "", "file"], ["Alle Einzelstimmen f\xFCrs iPad ablegen", partsToReady, "", "doc"], ["Ordner f\xFCr Noten, Scans und PDFs \u2026", () => guardAsync(() => folderDialog())(), "", "any"]] : [["Drucken oder als PDF sichern \u2026", printView, "Cmd P", "file"]], 0, ["Papierformat und Notengr\xF6\xDFe \u2026", D.paper, "", "file"], ["F\xFCr den Druck finalisieren \u2026", finishDialog, "", "doc"], ["Titel und Komponist \u2026", D.meta, "", "doc"], 0, ["Programm beenden", quit, mac ? "Cmd Q" : "Alt F4", "any"]]],
   ["Bearbeiten", [["R\xFCckg\xE4ngig", () => swap(S.undo, S.redo), "Cmd Z", "undo"], ["Wiederholen", () => swap(S.redo, S.undo), "Cmd \u21E7 Z", "redo"], 0, ["Ausschneiden", () => copy(true), "Cmd X"], ["Kopieren", () => copy(false), "Cmd C"], ["Einf\xFCgen", () => edit(paste), "Cmd V", "clip"], ["Ausgew\xE4hltes Zeichen l\xF6schen", deleteSign, "Entf", "sign"], ["Verschobenes Zeichen zur\xFCcksetzen", resetSign, "", "moved"], ["Note l\xF6schen (wird zur Pause)", E(del), "Entf"], ["Ganze Notenzeile ausw\xE4hlen", selectLine, "Cmd A", "doc"], 0, ["Transponieren \u2026", D.trans, "", "doc"]]],
   ["Noten", [["Noteneingabe", () => setInput(!S.input), "N", "doc"], 0, ["Halbton h\xF6her", E(shift, 1), "\u2191"], ["Halbton tiefer", E(shift, -1), "\u2193"], ["Oktave h\xF6her", E(shift, 12), "Cmd \u2191"], ["Oktave tiefer", E(shift, -12), "Cmd \u2193"], ["Andere Schreibweise (cis/des)", E(enharm)], 0, ["\u266F  Erh\xF6hen", E(alterTo, 1)], ["\u266D  Erniedrigen", E(alterTo, -1)], ["\u266E  Aufl\xF6sen", E(alterTo, 0)], 0, ["Haltebogen", E(tie), "T"], ["Kurzer Vorschlag", E(graceNote)], 0, ["Pause davor einschieben", E(pushIn)], ["Entfernen und aufr\xFCcken", E(takeOut), "\u21E7 Entf"], 0, ["Zweite Stimme eingeben", () => {
     setInput(true);
@@ -8449,7 +8907,7 @@ addEventListener("beforeunload", (e) => {
 });
 addEventListener("keydown", (e) => {
   if (!$("shade").hidden) {
-    if (e.key === "Escape") closeDlg();
+    if (e.key === "Escape") $("cancel").click();
     return;
   }
   if (openM) {
