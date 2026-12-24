@@ -1,8 +1,8 @@
 'use strict';
 /* Hält das Programm auf dem Gerät bereit, damit es ohne Internet startet. Noten kommen hier nie vorbei.
    build.cjs setzt die Kennung der Fassung und die Dateiliste ein. */
-const CACHE = 'mymusicscores-bfa766e5c7cf';
-const FILES = ["./","manifest.webmanifest","symbol-180.png","symbol-192.png","symbol-512.png"];
+const CACHE = 'mymusicscores-25977e48af73';
+const FILES = ["./","apple-touch-icon.png","manifest.webmanifest","symbol-192.png","symbol-512.png"];
 
 /* cache: 'reload' umgeht den Zwischenspeicher des Browsers, sonst käme nach einem Update die alte Seite wieder */
 self.addEventListener('install', (event) => {

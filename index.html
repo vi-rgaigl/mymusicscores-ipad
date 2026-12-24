@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="MyMusicScores">
 <meta name="theme-color" content="#fbfaf7">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="symbol-180.png">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" href="symbol-192.png">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>MyMusicScores</title>
@@ -8476,7 +8476,7 @@ $('start').append(h('ul', { className: 'pieces' }), h('p', { id: 'offline' }));
 /* In der App und im Browser sind die Stücke getrennt gespeichert, deshalb vor dem Arbeiten auf den Home-Bildschirm */
 const installed = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 if (!installed) {
-  $('start').querySelector('h1').after(h('p', { id: 'install' }, 'Zuerst einrichten: Tippe im Browser auf „Teilen“, dann auf „Zum Home-Bildschirm“. Öffne MyMusicScores danach nur noch über das neue Symbol. Stücke, die du hier im Browser anlegst, erscheinen dort nicht.'));
+  $('start').querySelector('h1').after(h('p', { id: 'install' }, 'Zuerst einrichten: Öffne diese Seite in Safari (andere Browser zeigen oft nur einen Buchstaben als Symbol). Tippe auf „Teilen“, dann auf „Zum Home-Bildschirm“. Öffne MyMusicScores danach nur noch über das neue Symbol. Stücke, die du hier im Browser anlegst, erscheinen dort nicht.'));
 }
 
 /* ---------- Finger und Stift ---------- */
