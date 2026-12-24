@@ -79,6 +79,7 @@ body{-webkit-user-select:none;user-select:none}input,textarea{-webkit-user-selec
 #check{margin-top:6px;padding:5px 10px;background:#fbe6e6;border-radius:6px}
 #fixes{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}#fixes[hidden]{display:none}
 #fixes .fix{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin:0;padding:6px 10px;max-width:340px;text-align:left;white-space:normal}
+#fixes .cut{display:flex;flex-direction:column;gap:4px;padding:6px 0;max-width:340px}#fixes .cut canvas{max-width:100%;border:1px solid #c8ccd2;border-radius:4px}
 #fixes .pic{overflow:hidden;max-width:100%;background:#fff}#fixes .pic svg{display:block;max-width:100%;height:auto}
 .hint{position:absolute;pointer-events:none}
 .brk{font-size:11px;line-height:1.2;color:var(--sel);white-space:nowrap}
@@ -177,7 +178,7 @@ input[type=range] { height: 34px; }
 </header>
 <div id="work">
 <main id="main" tabindex="-1">
- <div id="start"><h1>MyMusicScores</h1><p>Lege eine neue Partitur an, oder zieh eine Notendatei in dieses Fenster. Originaldateien bleiben unverändert, und nichts wird ins Internet übertragen.</p><button class="main" id="new2">Neue Partitur</button> <button id="open2">Datei öffnen</button> <button id="lib2" hidden>Notenbestand</button> <button id="scan0" hidden>Scan erkennen</button><p id="restore" hidden><button id="restore2">Letzte Bearbeitung wiederherstellen</button></p><p>MusicXML, MuseScore, MIDI, Guitar Pro, MEI, ABC und PDF</p></div>
+ <div id="start"><h1>MyMusicScores</h1><p>Lege eine neue Partitur an, oder zieh eine Notendatei in dieses Fenster. Nichts wird ins Internet übertragen.</p><button class="main" id="new2">Neue Partitur</button> <button id="open2">Datei öffnen</button> <button id="lib2" hidden>Notenbestand</button> <button id="scan0" hidden>Scan erkennen</button><p id="restore" hidden><button id="restore2">Letzte Bearbeitung wiederherstellen</button></p><p>MusicXML, MuseScore, MIDI, Guitar Pro, MEI, ABC und PDF</p></div>
  <div id="pages"></div>
 </main>
 <aside id="scanview" aria-label="Scan" hidden></aside>
@@ -294,7 +295,12 @@ let docCount = 0;
 async function openFile(file) {
   if (S.dirty && !confirm("Deine \xC4nderungen sind noch nicht gespeichert. Trotzdem eine andere Datei \xF6ffnen?")) return;
   stop();
-  if (desktop && file.size) desktop.opened(file);
+  let home = file.home || null;
+  if (desktop && file.size && !home) try {
+    home = await desktop.opened(file);
+  } catch (e) {
+    console.error(e);
+  }
   const ext = (/\.([^.]+)$/.exec(file.name) || [, ""])[1].toLowerCase();
   say("\xD6ffne " + file.name + " \u2026");
   await tick();
@@ -340,6 +346,7 @@ async function openFile(file) {
       src = readTune(doc, midi2);
     }
     show1(doc, raw, file.name, null, src);
+    S.home = home;
   } catch (e) {
     console.error(e);
     say("\u201E" + file.name + "\u201C lie\xDF sich nicht \xF6ffnen. " + (e instanceof Error && !/WasmError|RuntimeError/.test(e.name) ? e.message : "Die Datei ist besch\xE4digt oder stammt aus einer nicht unterst\xFCtzten Programmversion."), true);
@@ -364,6 +371,7 @@ function show1(doc, raw, name, msg, src) {
   }
   S.docId = ++docCount;
   S.src = src || null;
+  S.home = null;
   S.bad = null;
   S.check = false;
   S.undo = [];
@@ -4647,10 +4655,10 @@ function insertPart(above, I, name, clef) {
     const x = mk("measure");
     for (const a of m.attributes) if (!["width", "id"].includes(a.name)) x.setAttribute(a.name, a.value);
     const len = extent(m) || ((c) => c.beats * 4 / c.type * c.div)(context(m));
-    let sounded = false;
+    let sounded2 = false;
     const tail = [];
     for (const c of m.children) {
-      if (c.localName === "note" || c.localName === "forward") sounded = true;
+      if (c.localName === "note" || c.localName === "forward") sounded2 = true;
       if (c.localName === "attributes") {
         const tr = kid(c, "transpose");
         if (tr) from = +(txt(tr, "chromatic") || 0);
@@ -4671,7 +4679,7 @@ function insertPart(above, I, name, clef) {
             if (ca) ca.remove();
           }
         }
-        if (a.children.length) sounded ? tail.push(a) : x.append(a);
+        if (a.children.length) sounded2 ? tail.push(a) : x.append(a);
       } else if (c.localName === "barline") {
         const y = c.cloneNode(true);
         y.removeAttribute("id");
@@ -6058,22 +6066,23 @@ async function deliver(name, data, type) {
   }
 }
 const reason = (e) => /EACCES|EPERM|EROFS/.test(e.message) ? "F\xFCr diesen Ordner fehlt die Berechtigung." : /ENOSPC/.test(e.message) ? "Der Datentr\xE4ger ist voll." : "Versuche es mit einem anderen Ordner.";
-const suggested = () => dated(S.src && dated(S.name) === S.name && !/ \(bearbeitet\)\.[^.]+$/.test(S.name) ? base() + " (bearbeitet)" : S.name.replace(/\.[^.]+$/, "")) + ".musicxml";
+const suggested = () => S.name.replace(/\.[^.]+$/, "") + ".musicxml";
 async function saveInApp(ask) {
   const id = S.docId, doc = S.doc, step2 = S.undo[S.undo.length - 1], count = S.undo.length;
   try {
-    const n = await desktop.save({ document: id, name: suggested(), data: asFile(asWritten(withBreaks(doc, null))), ask: !!ask });
-    if (!n) {
+    const r = await desktop.save({ document: id, home: S.home, name: suggested(), data: asFile(asWritten(withBreaks(doc, null))), ask: !!ask });
+    if (!r) {
       say("Nicht gespeichert.");
       return false;
     }
+    const n = r.name;
     if (S.docId === id) {
       S.name = n;
       document.title = n + " \u2013 MyMusicScores";
     }
     if (S.doc === doc && S.undo.length === count && S.undo[count - 1] === step2) S.dirty = false;
     buttons();
-    say("\u201E" + n + "\u201C ist gespeichert.");
+    say("\u201E" + n + "\u201C ist gespeichert." + (r.backup ? " Die urspr\xFCngliche Fassung liegt im Ordner \u201EDokumente\u201C, \u201EMyMusicScores\u201C, \u201ESicherungen\u201C." : ""));
     return true;
   } catch (e) {
     console.error(e);
@@ -6104,7 +6113,7 @@ async function printPages(f) {
   if (!r.success && !/cancel/i.test(r.reason)) say("Drucken war nicht m\xF6glich. Pr\xFCfe, ob ein Drucker eingerichtet ist.", true);
 }
 if (desktop) {
-  desktop.onOpenFile(({ name, data }) => openFile(new File([data], name)));
+  desktop.onOpenFile(({ name, data, home }) => openFile(Object.assign(new File([data], name), { home })));
   desktop.onSaveAndClose(async () => {
     if (await saveInApp()) desktop.close();
   });
@@ -6636,7 +6645,6 @@ async function recognise(name, src, from, title) {
     d.keys = [];
     for (let i = 0; i < d.docs.length; i++) d.keys.push(await keepScan(d.docs[i], d.name + (d.docs.length > 1 ? " - Teil " + (i + 1) : "")));
     d.kept = d.keys.every(Boolean);
-    d.date = today();
     scan.ready.push(d);
     if (scan.ready.length === 1 && S.docId === j.id && !S.dirty && !(from && (S.doc || S.raw))) openScan();
     else say("\u201E" + d.name + "\u201C ist fertig erkannt. Mit \u201EErgebnis \xF6ffnen\u201C geht es weiter.");
@@ -6663,7 +6671,15 @@ async function readResult(files) {
   }
   if (!docs.length) throw new Error("In diesem Scan wurden keine Noten gefunden.");
   const all = docs.length > 1 ? joinScores(docs) : docs[0];
-  return { docs: (all ? [all] : docs).map(tidyScan) };
+  const list = all ? [all] : docs, places = list.map((d) => {
+    try {
+      return scanPlaces(d);
+    } catch (e) {
+      console.error(e);
+      return null;
+    }
+  });
+  return { docs: list.map(tidyScan), places };
 }
 function joinScores(docs) {
   const P = (d) => [...d.querySelectorAll("score-partwise > part")], n = P(docs[0]).length;
@@ -6762,9 +6778,10 @@ function useScan(d, i, part) {
   const doc = part ? d.docs[i].cloneNode(true) : d.docs[i], key = d.keys && d.keys[i];
   normalise(doc);
   untangle(doc);
-  const name = d.name + (part ? " - Teil " + part : ""), file = key ? key.name : dated(name) + ".musicxml";
+  const name = d.name + (part ? " - Teil " + part : ""), file = key ? key.name : name + ".musicxml";
   show1(doc, null, file);
-  scan.view = { ...d.view, key: key && key.key, file, id: S.docId, part, date: d.date || today() };
+  scan.view = { ...d.view, key: key && key.key, file, id: S.docId, part, places: d.places && d.places[i] };
+  placeBars(scan.view);
   meta(d.name === "Scan" ? "" : name, META()[1]);
   load();
   draw();
@@ -6884,9 +6901,6 @@ function pdfInfo(data, fields) {
   return out;
 }
 const inbox = { list: [], hold: null, skip: /* @__PURE__ */ new Set(), busy: false };
-const pad = (n) => String(n).padStart(2, "0");
-const today = (d = /* @__PURE__ */ new Date()) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
-const dated = (n) => /^\d{4}-\d\d-\d\d(?!\d)/.test(n) ? n : today() + " " + n;
 function pieceName(file) {
   const n = file.replace(/\.[^.\s]{1,8}$/, "").replace(/^\d{4}[-_.]?\d\d[-_.]?\d\d(?!\d)[\s_-]*/, "").replace(/_/g, " ").trim();
   return /^(img|dsc[fn]?|pxl|mvimg|image|bild|foto|photo|scan(ned)?|gescannt(es)?|dokument|document|adobe scan|camscanner|whatsapp image|unbenannt|untitled)?([\s\d.:,()\-]|um|uhr|at|am|pm|wa\d+|dokument|document|\d+ [a-zäö]+\.? \d+|jan|feb|mär|mar|apr|mai|may|jun|jul|aug|sep|okt|oct|nov|dez|dec)*$/i.test(n) ? "" : n;
@@ -6997,17 +7011,21 @@ const readable = (e) => e.message.replace(/^Error invoking remote method '[^']*'
 async function keepScan(doc, name) {
   try {
     setNotation("transponierend", doc);
-    return await desktop.storeScan({ name: dated(name) + ".musicxml", data: asFile(doc) });
+    return await desktop.storeScan({ name: name + ".musicxml", data: asFile(doc) });
   } catch (e) {
     console.error(e);
     say("Die erkannte Partitur lie\xDF sich nicht im Ordner f\xFCr MusicXML speichern. Speichere sie nach dem \xD6ffnen selbst. " + reason(e), true);
     return null;
   }
 }
+const scanName = (title, part) => {
+  const n = title + (part ? " - Teil " + part : ""), l = parts();
+  return l.length === 1 && !/^((Stimme|Zeile|Voice|Part) ?\d*)?$/i.test(partName(l[0]).trim()) ? withPart(n, l[0]) : n;
+};
 async function keepOpened(title) {
   const v = scan.view;
   if (!v || !v.key || S.docId !== v.id || S.name !== v.file) return;
-  const doc = S.doc, step2 = S.undo[S.undo.length - 1], count = S.undo.length, name = title ? dated(v.date + " " + title + (v.part ? " - Teil " + v.part : "")) + ".musicxml" : v.file;
+  const doc = S.doc, step2 = S.undo[S.undo.length - 1], count = S.undo.length, name = title ? scanName(title, v.part) + ".musicxml" : v.file;
   try {
     const r = await desktop.storeScan({ key: v.key, name, data: asFile(asWritten(withBreaks(S.doc, null))), document: v.id });
     if (S.docId !== v.id) return;
@@ -7028,7 +7046,7 @@ async function toReady(make) {
     return;
   }
   try {
-    const l = await make(), n = await desktop.deliver(l, today());
+    const l = await make(), n = await desktop.deliver(l);
     if (!n) {
       say("Nichts abgelegt.");
       return;
@@ -7041,7 +7059,10 @@ async function toReady(make) {
     S.all = false;
   }
 }
-const pdfName = (p) => safe(base().replace(/ \(bearbeitet\)( \d+)?$/, "") + (p ? " - " + partName(p) : "")) + ".pdf";
+const pdfName = (p) => {
+  const n = base().replace(/ \(bearbeitet\)( \d+)?$/, "");
+  return safe(p ? withPart(n, p) : n) + ".pdf";
+};
 async function readyPdf(p) {
   const [t, c] = META(), n = p ? partName(p) : "";
   return pdfInfo(await desktop.makePdf(), { Title: (t || base()) + (n ? " - " + n : ""), Author: c, Keywords: n });
@@ -7374,7 +7395,7 @@ function mergeLines(lines) {
   }
   return { lines: out, merged };
 }
-function suggestions(x) {
+function suggestions(x, max = 3, wide = 1.5, apart = false) {
   const bar2 = readBar(x.m);
   if (!bar2.all.length || x.nom > 12 || bar2.all.length > 32) return [];
   const bad = new Set(badBars().map((b) => b.m)), cols = columns(x.m, bad), prior = known(x.m, bad);
@@ -7388,15 +7409,16 @@ function suggestions(x) {
   all.sort((a, b) => sum(a) - sum(b));
   const seen = /* @__PURE__ */ new Set(), out = [];
   for (const c of all) {
-    if (out.length === 3 || sum(c) > sum(all[0]) + 1.5) break;
-    const key = c.map((w) => sounding(w.steps).map((e) => (e.rest ? "r" : e.id) + ":" + Math.round(e.d * 1e3)).join(" ")).join("|");
+    if (out.length === max || sum(c) > sum(all[0]) + wide) break;
+    const key = c.map((w) => sounding(w.steps).map((e) => (e.rest ? apart && e.id == null ? "g" : "r" : e.id) + ":" + Math.round(e.d * 1e3)).join(" ")).join("|");
     if (seen.has(key)) continue;
     seen.add(key);
     const plan2 = lines.map((l, i) => ({ voice: l.voice, staff: l.staff, steps: c[i].steps.map(({ e, ...s }) => e ? { ...s, i: e.i } : s) }));
-    out.push({ plan: plan2, cost: sum(c), text: planText(c, x, merged) });
+    out.push({ plan: plan2, ways: c, merged, cost: sum(c), text: planText(c, x, merged) });
   }
   return out;
 }
+const pitchName = (p) => (DE[p.step] || p.step) + (p.alter > 0 ? "\u266F" : p.alter < 0 ? "\u266D" : "") + p.oct;
 function planText(ways, x, merged) {
   const { type } = context(x.m), out = merged ? ["Stimmen zusammenfassen"] : [], join = (l) => l.length > 1 ? l.slice(0, -1).join(", ") + " und " + l[l.length - 1] : l[0];
   const pos = (t) => {
@@ -7418,8 +7440,8 @@ function planText(ways, x, merged) {
     w.steps.forEach((s2) => {
       if (s2.gap) {
         let t = s2.t - (s2.e ? s2.gap : 0);
-        splitGap(t, s2.gap).forEach((d) => {
-          const k = pause(d);
+        splitGap(t, s2.gap).forEach((d, q) => {
+          const k = s2.heads && s2.heads[q] ? name(d) + " " + join(s2.heads[q].map(pitchName)) : pause(d);
           if (!add.has(k)) add.set(k, []);
           add.get(k).push(pos(t));
           t += d;
@@ -7439,6 +7461,17 @@ function planText(ways, x, merged) {
   const s = out.join("; ");
   return s ? s[0].toUpperCase() + s.slice(1) : "Noten neu ordnen";
 }
+function sounded(r, l) {
+  return l.map((p, i) => {
+    const n = i ? r.cloneNode(true) : r;
+    if (i) {
+      n.setAttribute("id", newId());
+      n.prepend(mk("chord"));
+    }
+    setPitch(n, p.step, p.alter, p.oct);
+    return n;
+  });
+}
 function applyPlan(m, plan2) {
   const { div, all, tail } = readBar(m), used = /* @__PURE__ */ new Set(), { nom } = plan2, lost = [], out = [];
   const fresh2 = (t, q, like) => splitGap(t, q).map((d) => rests(d, div, like)[0]);
@@ -7455,8 +7488,10 @@ function applyPlan(m, plan2) {
       out.push(b);
     }
     let left = [];
-    l.steps.forEach((s) => {
+    l.steps.forEach((s, j) => {
       const r = s.gap ? fresh2(s.t - (s.i != null ? s.gap : 0), s.gap, like) : [];
+      if (plan2.mark) r.forEach((n, q) => n.setAttribute("id", "fix-" + k + "-" + j + "-" + q));
+      if (s.heads) for (const q of Object.keys(s.heads).sort((a, b) => b - a)) r.splice(q, 1, ...sounded(r[q], s.heads[q]));
       r.forEach((n) => {
         if (l.voice !== voice(n)) set(n, "voice", l.voice);
       });
@@ -7580,33 +7615,564 @@ function barImage(m, plan2) {
   }
   return S.tk2.loadData(barDoc(m, plan2)) ? S.tk2.renderToSVG(1) : "";
 }
+function compared(x) {
+  if (!x.seen) {
+    x.seen = seenFixes(x, scan.view).catch((e) => {
+      console.error(e);
+      return null;
+    });
+    x.seen.then((l) => {
+      x.found = l;
+    });
+  }
+  return x.seen;
+}
 let shownFix = null;
 function fixBar(x) {
   const box = $("fixes");
-  if (x && shownFix === x.m && !box.hidden) return;
-  shownFix = x ? x.m : null;
+  if (x && shownFix === x && !box.hidden) return;
+  shownFix = x || null;
   box.textContent = "";
   box.hidden = !x;
   if (!x) return;
-  let l = [];
-  try {
-    l = suggestions(x);
-  } catch (e) {
-    console.error(e);
-  }
-  if (!l.length) {
-    box.append(h("span", null, "F\xFCr diesen Takt gibt es keinen Vorschlag. Vergleiche ihn mit dem Scan und \xE4ndere ihn von Hand."));
-    return;
-  }
-  l.forEach((f, i) => {
-    const pic = h("span", { class: "pic", "aria-hidden": "true" });
+  const list = (l) => {
+    box.textContent = "";
+    if (!l.length) box.append(h("span", null, "F\xFCr diesen Takt gibt es keinen Vorschlag. Vergleiche ihn mit dem Scan und \xE4ndere ihn von Hand."));
+    l.forEach((f, i) => {
+      const pic = h("span", { class: "pic", "aria-hidden": "true" });
+      try {
+        pic.innerHTML = barImage(x.m, { nom: x.nom, lines: f.plan });
+      } catch (e) {
+        console.error(e);
+      }
+      box.append(h("button", { class: "fix", title: "Diesen Vorschlag \xFCbernehmen", onclick: () => useFix(x, f) }, pic, h("span", null, (l.length > 1 ? i + 1 + ". " : "") + f.text)));
+    });
+  };
+  const plain2 = () => {
+    let l = [];
     try {
-      pic.innerHTML = barImage(x.m, { nom: x.nom, lines: f.plan });
+      l = suggestions(x);
     } catch (e) {
       console.error(e);
     }
-    box.append(h("button", { class: "fix", title: "Diesen Vorschlag \xFCbernehmen", onclick: () => useFix(x, f) }, pic, h("span", null, (l.length > 1 ? i + 1 + ". " : "") + f.text)));
+    list(l);
+  };
+  if (!scan.view || !scan.view.spots || !scan.view.spots.has(x.m)) {
+    plain2();
+    return;
+  }
+  if (!x.seen) box.append(h("span", { role: "status" }, "Wird mit dem Scan verglichen \u2026"));
+  compared(x).then(async (l) => {
+    if (shownFix !== x) return;
+    if (!l) {
+      plain2();
+      return;
+    }
+    list(l);
+    try {
+      const c = await scanCut(x, scan.view);
+      if (shownFix === x) box.prepend(h("span", { class: "cut" }, c, h("span", null, "So steht es im Scan")));
+    } catch (e) {
+      console.error(e);
+    }
+    const all = shownBad(), next = all[all.indexOf(x) + 1];
+    if (next) setTimeout(() => {
+      if (shownFix === x && badBars().includes(next)) compared(next);
+    }, 300);
   });
+}
+const CMP = { up: 45, down: 85, cap: 3, ink: 60, weight: 0.1, absent: 2, sharp: 0.6, gain: 0.4, pool: 12 };
+function scanPlaces(doc) {
+  const num2 = (e, q, d) => {
+    const n = e && e.querySelector(q);
+    return n ? +n.textContent : d;
+  }, page2 = doc.querySelector("defaults > page-layout"), pw = num2(page2, "page-width", 0);
+  const sheets2 = [...doc.querySelectorAll("miscellaneous-field")].map((f) => /^source-sheet-(\d+)$/.exec(f.getAttribute("name") || "")).filter(Boolean).map((m) => +m[1]), P = [...doc.querySelectorAll("score-partwise > part")];
+  if (!pw || !P.length) return null;
+  const out = P.map(() => []);
+  let page1 = 0, bottom = 0, x = 0, y = [];
+  for (let i = 0; i < P[0].children.length; i++) {
+    const ms = P.map((p) => kids(p, "measure")[i]);
+    if (ms.some((m) => !m)) break;
+    const pr = kid(ms[0], "print"), turn = pr && pr.getAttribute("new-page") === "yes";
+    if (!i || turn || pr && pr.getAttribute("new-system") === "yes") {
+      if (turn) page1++;
+      x = num2(pr, "system-margins > left-margin", 0);
+      let t = i && !turn ? bottom + num2(pr, "system-distance", 0) : num2(pr, "top-system-distance", 0);
+      y = ms.map((m, k) => {
+        const q = kid(m, "print"), n = Math.max(1, ...[...m.querySelectorAll("attributes > staves")].map((e) => +e.textContent), ...out[k].length ? [out[k][0].y.length] : []);
+        return [...Array(n).keys()].map((s) => {
+          if (k || s) t += num2(q, "staff-layout" + (s ? '[number="' + (s + 1) + '"]' : ':not([number]),staff-layout[number="1"]') + " > staff-distance", 65);
+          const v = t;
+          t += 40;
+          return v;
+        });
+      });
+      bottom = t;
+    }
+    const w = Math.max(...ms.map((m) => +m.getAttribute("width") || 0));
+    ms.forEach((m, k) => out[k].push({ page: sheets2[page1] || page1 + 1, x, w, y: y[k], pw }));
+    x += w;
+  }
+  return out;
+}
+async function scanPage(view2, n) {
+  const c = view2.pages = view2.pages || /* @__PURE__ */ new Map();
+  if (c.has(n)) return c.get(n);
+  let d = null;
+  if (/\.pdf$/i.test(view2.name)) {
+    if (view2.jpegs === void 0) view2.jpegs = scannedPages(view2.buf);
+    d = view2.jpegs && view2.jpegs[n - 1];
+  } else if (n === 1 && !/\.tiff?$/i.test(view2.name)) d = { jpeg: view2.buf, turn: 0 };
+  if (!d) return null;
+  const bm = await createImageBitmap(new Blob([d.jpeg]), { imageOrientation: "from-image" }), t = d.turn || 0, v = document.createElement("canvas");
+  v.width = t % 2 ? bm.height : bm.width;
+  v.height = t % 2 ? bm.width : bm.height;
+  const x = v.getContext("2d", { willReadFrequently: true });
+  x.translate(v.width / 2, v.height / 2);
+  x.rotate(t * Math.PI / 2);
+  x.drawImage(bm, -bm.width / 2, -bm.height / 2);
+  bm.close();
+  const r = { g: photoTools().luma(x.getImageData(0, 0, v.width, v.height).data, v.width * v.height), w: v.width, h: v.height };
+  v.width = v.height = 0;
+  if (c.size > 1) c.delete(c.keys().next().value);
+  c.set(n, r);
+  return r;
+}
+function pageFit(pg, l) {
+  const k0 = pg.w / l[0].pw, { g, w, h: h2 } = pg, at = (a2, i) => {
+    const j = Math.floor(i), f = i - j;
+    return j < 0 || j + 1 >= a2.length ? 0 : a2[j] * (1 - f) + a2[j + 1] * f;
+  };
+  const xa = Math.min(...l.map((p) => p.x)), xb = Math.max(...l.map((p) => p.x + p.w)), ys = [...new Set([].concat(...l.map((p) => p.y)))], rows = new Float32Array(h2), a = Math.max(0, Math.round(xa * k0 * 1.15)), b = Math.min(w, Math.round(xb * k0 * 0.85));
+  for (let y = 0; y < h2; y++) {
+    let v2 = 0;
+    for (let x = a; x < b; x += 2) if (g[y * w + x] < 128) v2++;
+    rows[y] = v2 * 2 / Math.max(1, b - a);
+  }
+  let best = { v: -1 };
+  const test = (k2, dy2) => {
+    let v2 = 0;
+    for (const y of ys) for (let i = 0; i < 5; i++) {
+      const c = (y + dy2 + i * 10) * k2, q = at(rows, c);
+      v2 += Math.max(q, at(rows, c - 1) * 0.9, at(rows, c + 1) * 0.9) - 0.5 * at(rows, c + 5 * k2);
+    }
+    if (v2 > best.v) best = { v: v2, k: k2, dy: dy2 };
+  };
+  for (let z = 0.8; z < 1.25; z += 15e-4) for (let dy2 = -6; dy2 <= 6; dy2++) test(k0 * z, dy2);
+  const m = best;
+  for (let z = -2e-3; z <= 2e-3; z += 25e-5) for (let dy2 = m.dy - 1.5; dy2 <= m.dy + 1.5; dy2 += 0.5) test(m.k * (1 + z), dy2);
+  const { k, dy } = best, cols = new Float32Array(w);
+  for (const y of ys) for (let j = Math.max(0, Math.round((y + dy) * k)); j < Math.min(h2, (y + dy + 40) * k); j += 2) for (let x = 0; x < w; x++) if (g[j * w + x] < 128) cols[x]++;
+  const xs = [...new Set(l.map((p) => p.x + p.w))];
+  let dx = 0, v = -1;
+  for (let d = -12; d <= 12; d += 0.5) {
+    let q = -Math.abs(d) * 1e-3;
+    for (const x of xs) q += Math.max(at(cols, (x + d) * k), at(cols, (x + d) * k - 1), at(cols, (x + d) * k + 1));
+    if (q > v) {
+      v = q;
+      dx = d;
+    }
+  }
+  return { k, dx, dy };
+}
+async function fittedPage(view2, pl) {
+  const pg = await scanPage(view2, pl.page), fits = view2.fits = view2.fits || /* @__PURE__ */ new Map();
+  if (!pg) return null;
+  if (!fits.has(pl.page)) fits.set(pl.page, pageFit(pg, [].concat(...view2.places).filter((p) => p.page === pl.page)));
+  pg.fit = fits.get(pl.page);
+  return pg;
+}
+function scanBit(pg, pl, s) {
+  const { k, dx, dy } = pg.fit, W = Math.ceil(pl.w), H = CMP.up + CMP.down, x0 = pl.x + dx, y0 = pl.y[s] + dy - CMP.up, raw = new Float32Array(W * (H + 20));
+  const at = (x, y) => {
+    const a = Math.max(0, Math.round(x * k)), b = Math.max(a + 1, Math.round((x + 1) * k)), c = Math.max(0, Math.round(y * k)), d2 = Math.max(c + 1, Math.round((y + 1) * k));
+    if (b > pg.w || d2 > pg.h) return 0;
+    let v = 0;
+    for (let j = c; j < d2; j++) for (let i = a; i < b; i++) v += pg.g[j * pg.w + i];
+    return 1 - v / ((b - a) * (d2 - c)) / 255;
+  };
+  for (let y = 0; y < H + 20; y++) for (let x = 0; x < W; x++) raw[y * W + x] = at(x0 + x, y0 - 10 + y);
+  const B = 24, n = Math.max(1, Math.round(W / B)), fit = [];
+  for (let b = 0; b < n; b++) {
+    const a = Math.floor(b * W / n), e = Math.floor((b + 1) * W / n), v = [];
+    for (let d2 = -8; d2 <= 8; d2++) {
+      let q = 0;
+      for (let l = 0; l < 5; l++) for (let x = a; x < e; x++) q += raw[(CMP.up + 10 + l * 10 + d2) * W + x];
+      v.push(q / (e - a) - Math.abs(d2) * 0.02);
+    }
+    fit.push(v);
+  }
+  const best = [], from = [];
+  fit.forEach((v, b) => {
+    from.push([]);
+    best.push(v.map((q, d2) => {
+      if (!b) return q;
+      let m = -1e9, f = 0;
+      for (let e = Math.max(0, d2 - 1); e <= Math.min(16, d2 + 1); e++) {
+        const z = best[b - 1][e] - (e === d2 ? 0 : 0.15);
+        if (z > m) {
+          m = z;
+          f = e;
+        }
+      }
+      from[b][d2] = f;
+      return q + m;
+    }));
+  });
+  let d = best[n - 1].indexOf(Math.max(...best[n - 1]));
+  const off = [];
+  for (let b = n - 1; b >= 0; b--) {
+    off[b] = d - 8;
+    d = b ? from[b][d] : d;
+  }
+  const quality = fit.reduce((a, v, b) => a + v[off[b] + 8], 0) / n / 5, bit = new Uint8Array(W * H);
+  for (let x = 0; x < W; x++) {
+    const o = off[Math.min(n - 1, Math.floor(x * n / W))];
+    for (let y = 0; y < H; y++) bit[y * W + x] = raw[(y + 10 + o) * W + x] > 0.5 ? 1 : 0;
+    for (let l = 0; l < 5; l++) {
+      const y = CMP.up + l * 10;
+      let a = y, b = y;
+      if (!bit[y * W + x]) {
+        if (bit[(y - 1) * W + x]) a = b = y - 1;
+        else if (bit[(y + 1) * W + x]) a = b = y + 1;
+        else continue;
+      }
+      while (a > y - 4 && bit[(a - 1) * W + x]) a--;
+      while (b < y + 4 && bit[(b + 1) * W + x]) b++;
+      if (b - a < 3) for (let j = a; j <= b; j++) bit[j * W + x] = 0;
+    }
+  }
+  return { bit, w: W, h: H, quality };
+}
+async function planBits(m, plan2) {
+  const doc = new DOMParser().parseFromString(barDoc(m, plan2), "application/xml");
+  if (!S.tk2) barImage(m, plan2);
+  if (!S.tk2.loadData(new XMLSerializer().serializeToString(doc))) return null;
+  const g = new DOMParser().parseFromString(S.tk2.renderToSVG(1), "image/svg+xml"), svg = g.documentElement, def = g.querySelector(".definition-scale"), [, , vw, vh] = def.getAttribute("viewBox").split(" ").map(Number), mt = /translate\((-?[\d.]+),\s*(-?[\d.]+)/.exec(g.querySelector(".page-margin").getAttribute("transform")), ox = +mt[1], oy = +mt[2];
+  const staffs = [...g.querySelectorAll("g.staff")].map((s) => {
+    const l = [...s.children].filter((e) => e.localName === "path").map((e) => +/M-?[\d.]+ (-?[\d.]+)/.exec(e.getAttribute("d"))[1]);
+    return { s, y: l[0] + oy, d: (l[4] - l[0]) / 4 };
+  }), k = 10 / staffs[0].d, W = Math.ceil(vw * k), H = Math.ceil(vh * k);
+  const st = g.createElementNS("http://www.w3.org/2000/svg", "style");
+  st.textContent = ".clef,.keySig,.meterSig,.barLine,.ledgerLines,.staff>path,.tupletNum,.tupletBracket,.artic,.fermata,.mNum{display:none}";
+  def.prepend(st);
+  svg.setAttribute("width", W);
+  svg.setAttribute("height", H);
+  svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+  def.setAttribute("width", W);
+  def.setAttribute("height", H);
+  const img = new Image();
+  img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+  await img.decode();
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const q = c.getContext("2d", { willReadFrequently: true });
+  q.fillStyle = "#fff";
+  q.fillRect(0, 0, W, H);
+  q.drawImage(img, 0, 0);
+  const px = q.getImageData(0, 0, W, H).data;
+  const bar2 = doc.querySelector("measure"), events = readEvents(bar2);
+  return staffs.map((s, i) => {
+    const h2 = CMP.up + CMP.down, bit = new Uint8Array(W * h2), y0 = Math.round(s.y * k) - CMP.up;
+    for (let y = 0; y < h2; y++) {
+      const j = y + y0;
+      if (j >= 0 && j < H) {
+        for (let x = 0; x < W; x++) if (px[(j * W + x) * 4] < 150) bit[y * W + x] = 1;
+      }
+    }
+    const ev = [];
+    events.forEach((e) => {
+      const n = g.getElementById ? g.getElementById(e.id) : [...g.querySelectorAll("[id]")].find((z) => z.id === e.id);
+      if (!n || !s.s.contains(n)) return;
+      const u = n.querySelector("use");
+      if (!u) return;
+      ev.push({ v: (+u.getAttribute("x") + ox) * k, t: e.t, x: e.x, rest: e.rest, id: e.id });
+    });
+    return { bit, w: W, h: h2, ev: ev.sort((a, b) => a.v - b.v) };
+  });
+}
+function readEvents(m) {
+  let t = 0, div = 1;
+  const out = [];
+  for (const c of m.children) {
+    if (c.localName === "attributes") {
+      div = +txt(c, "divisions") || div;
+      continue;
+    }
+    if (c.localName === "backup" || c.localName === "forward") {
+      t += (c.localName === "backup" ? -1 : 1) * txt(c, "duration") / div;
+      continue;
+    }
+    if (c.localName !== "note" || isGrace(c) || isChord(c)) continue;
+    out.push({ id: c.getAttribute("id"), t, x: xOf(c), rest: isRest(c) });
+    t += dur(c) / div;
+  }
+  return out;
+}
+function farness(b, w, h2) {
+  const f = new Float32Array(w * h2), C = CMP.cap;
+  for (let i = 0; i < f.length; i++) f[i] = b[i] ? 0 : C;
+  for (let y = 0; y < h2; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    let v = f[i];
+    if (x && f[i - 1] + 1 < v) v = f[i - 1] + 1;
+    if (y) {
+      if (f[i - w] + 1 < v) v = f[i - w] + 1;
+      if (x && f[i - w - 1] + 1.41 < v) v = f[i - w - 1] + 1.41;
+      if (x < w - 1 && f[i - w + 1] + 1.41 < v) v = f[i - w + 1] + 1.41;
+    }
+    f[i] = v;
+  }
+  for (let y = h2 - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) {
+    const i = y * w + x;
+    let v = f[i];
+    if (x < w - 1 && f[i + 1] + 1 < v) v = f[i + 1] + 1;
+    if (y < h2 - 1) {
+      if (f[i + w] + 1 < v) v = f[i + w] + 1;
+      if (x < w - 1 && f[i + w + 1] + 1.41 < v) v = f[i + w + 1] + 1.41;
+      if (x && f[i + w - 1] + 1.41 < v) v = f[i + w - 1] + 1.41;
+    }
+    f[i] = v;
+  }
+  return f;
+}
+function clusters(ev) {
+  const out = [];
+  for (const e of ev) {
+    const c = out[out.length - 1];
+    if (c && e.v - c.v < 13 && (Math.abs(e.t - c.t) < EPS || e.v - c.v < 5)) {
+      if (c.x == null && e.x != null) c.x = e.x - (e.v - c.v);
+      c.w = e.v - c.v;
+    } else out.push({ v: e.v, w: 0, t: e.t, x: e.x });
+  }
+  return out;
+}
+function placed(p, ev, xs, W) {
+  const from = [], to = [];
+  ev.forEach((e, i) => {
+    const n = ev[i + 1], a = ev[i - 1], l = Math.min(8, a ? (e.v - a.v - a.w) * 0.35 : 8, a ? (xs[i] - xs[i - 1] - a.w) * 0.35 : 99), r = n ? Math.min(16, (n.v - e.v - e.w) * 0.6, (xs[i + 1] - xs[i] - e.w) * 0.6) : 60;
+    from.push(e.v - l, e.v + e.w + r);
+    to.push(xs[i] - l, xs[i] + e.w + r);
+  });
+  const o = new Uint8Array(W * p.h);
+  let k = 0;
+  for (let x = Math.max(0, Math.floor(to[0])); x < Math.min(W, to[to.length - 1]); x++) {
+    while (k < to.length - 2 && x >= to[k + 1]) k++;
+    const u = Math.round(from[k] + (x - to[k]) / Math.max(0.01, to[k + 1] - to[k]) * (from[k + 1] - from[k]));
+    if (u < 0 || u >= p.w) continue;
+    for (let y = 0; y < p.h; y++) o[y * W + x] = p.bit[y * p.w + u];
+  }
+  return o;
+}
+function misfit(bit, sc) {
+  const f = farness(bit, sc.w, sc.h);
+  let a = 0;
+  for (let y = 0; y < sc.h; y++) for (let x = sc.from; x < sc.to; x++) {
+    const i = y * sc.w + x;
+    if (bit[i]) a += sc.far[i];
+    if (sc.bit[i]) a += f[i];
+  }
+  return a / CMP.cap;
+}
+function compareStaff(p, sc, cols) {
+  const ev = clusters(p.ev);
+  if (!ev.length) return { look: misfit(new Uint8Array(sc.w * sc.h), sc) / CMP.ink, ev: [], xs: [], miss: 0 };
+  const pts = [...cols, ...p.ev.filter((e) => e.x != null).map((e) => ({ t: e.t, x: e.x }))].sort((a, b) => a.t - b.t), guess = (t) => {
+    const e = pts.find((c) => Math.abs(c.t - t) < EPS);
+    if (e) return e.x;
+    const b = pts.find((c) => c.t > t), a = [...pts].reverse().find((c) => c.t < t);
+    if (a && b) return a.x + (t - a.t) / (b.t - a.t) * (b.x - a.x);
+    if (a) return a.x + (sc.w - a.x) * (t - a.t) / (sc.nom - a.t);
+    return b ? t < EPS ? sc.from + 8 : Math.max(sc.from + 8, b.x - (b.t - t) * 25) : sc.w / 2;
+  };
+  const xs = ev.map((e) => e.x != null ? e.x : guess(e.t)), cost = () => misfit(placed(p, ev, xs, sc.w), sc);
+  for (let i = 1; i < xs.length; i++) xs[i] = Math.max(xs[i], xs[i - 1] + ev[i - 1].w + 8);
+  let best = cost();
+  for (let round = 0; round < 2; round++) ev.forEach((e, i) => {
+    const lo = i ? xs[i - 1] + ev[i - 1].w + 8 : sc.from, hi = i < xs.length - 1 ? xs[i + 1] - e.w - 8 : sc.w - 6, x0 = xs[i], R = e.x != null ? 3 : round ? 3 : 18, step2 = e.x != null || round ? 1 : 3;
+    let bx = x0;
+    for (let d = -R; d <= R; d += step2) {
+      const x = x0 + d;
+      if (!d || x < lo || x > hi) continue;
+      xs[i] = x;
+      const c = cost();
+      if (c < best) {
+        best = c;
+        bx = x;
+      }
+    }
+    xs[i] = bx;
+  });
+  let miss = 0;
+  const added = ev.map((c) => p.ev.some((e) => e.id.startsWith("fix-") && e.t === c.t && Math.abs(c.v - e.v) < 14));
+  if (added.some(Boolean)) {
+    const bit = placed(p, ev, xs, sc.w), rest = bit.slice(), win = (i) => [Math.max(0, Math.floor(xs[i] - 1)), Math.min(sc.w, Math.ceil(xs[i] + ev[i].w + 12), i < xs.length - 1 ? Math.floor(xs[i + 1] - 1) : sc.w)];
+    added.forEach((a, i) => {
+      if (a) {
+        const [u, v] = win(i);
+        for (let y = 0; y < sc.h; y++) rest.fill(0, y * sc.w + u, y * sc.w + v);
+      }
+    });
+    const near2 = farness(rest, sc.w, sc.h), far = farness(sc.bit.map((v, i) => v && near2[i] > 1.5 ? 1 : 0), sc.w, sc.h);
+    added.forEach((a, i) => {
+      if (!a) return;
+      const [u, v] = win(i);
+      let n = 0, q = 0;
+      for (let y = 0; y < sc.h; y++) for (let x = u; x < v; x++) if (bit[y * sc.w + x]) {
+        n++;
+        q += far[y * sc.w + x];
+      }
+      if (n) miss += Math.max(0, q / n / CMP.cap - 0.25) / 0.75;
+    });
+  }
+  return { look: best / CMP.ink, ev, xs, miss };
+}
+const firstX = (m) => Math.min(...kids(m, "note").map((n) => xOf(n) == null ? 1e9 : xOf(n)));
+function barStart(m, view2) {
+  const lead2 = (o) => {
+    const p = view2.spots.get(o), q = o.previousElementSibling && view2.spots.get(o.previousElementSibling);
+    return p && (!q || q.page !== p.page || q.y[0] !== p.y[0]);
+  };
+  if (!lead2(m)) return 14;
+  const l = kids(m.parentNode, "measure").filter((o) => o !== m && lead2(o)).map(firstX).filter((v) => v < 1e8).sort((a, b) => a - b);
+  return l.length ? l[l.length >> 1] : 1e9;
+}
+async function lookAt(x, l, view2) {
+  const pl = view2.spots && view2.spots.get(x.m), pg = pl && await fittedPage(view2, pl);
+  if (!pg) return null;
+  const bad = new Set(badBars().map((b) => b.m)), cols = columns(x.m, bad), sc = pl.y.map((_, s) => scanBit(pg, pl, s));
+  if (sc.some((s) => s.quality < CMP.sharp)) return null;
+  sc.forEach((s) => {
+    s.far = farness(s.bit, s.w, s.h);
+    s.nom = x.nom;
+    s.from = Math.max(3, Math.floor(Math.min(firstX(x.m), cols.length ? cols[0].x : 1e9, barStart(x.m, view2), s.w - 10) - 8));
+    s.to = s.w - 3;
+  });
+  const look = async (f) => {
+    const b = await planBits(x.m, { nom: x.nom, lines: f.plan, mark: true });
+    if (!b || b.length !== sc.length) return null;
+    const q = b.map((p, s) => ({ p, ...compareStaff(p, sc[s], cols) }));
+    return { q, v: q.reduce((a, z) => a + z.look, 0), miss: q.reduce((a, z, s) => a + z.miss * (new Set(f.plan.filter((l2) => +l2.staff === s + 1 || b.length === 1).map((l2) => l2.voice)).size > 1 ? 0.2 : 1), 0) };
+  };
+  const out = [];
+  for (const f of l) {
+    const a = await look(f);
+    if (!a) return null;
+    let g = { ...f, look: a.v, miss: a.miss };
+    const h2 = withHeads(x.m, f, a.q, sc);
+    if (h2) {
+      const b = await look(h2);
+      if (b && b.v < a.v - CMP.gain) {
+        h2.text = planText(h2.ways, x, h2.merged);
+        g = { ...h2, look: b.v, miss: b.miss };
+      }
+    }
+    out.push(g);
+  }
+  return out;
+}
+function headAt(sc, x, y) {
+  let a = 0, A = 0, c = 0, C = 0;
+  for (let j = -4; j <= 4; j++) for (let i = -6; i <= 6; i++) {
+    const d = (i * 0.95 + j * 0.35) ** 2 / 33 + (j - i * 0.25) ** 2 / 17;
+    if (d > 1) continue;
+    const X = Math.round(x + i), Y = Math.round(y + j), v = X < 0 || Y < 0 || X >= sc.w || Y >= sc.h ? 0 : sc.free[Y * sc.w + X];
+    if (d < 0.22) {
+      c += v;
+      C++;
+    } else {
+      a += v;
+      A++;
+    }
+  }
+  return [a / A, c / C];
+}
+function withHeads(m, f, q, sc) {
+  let any = false;
+  const plan2 = f.plan.map((l) => ({ ...l, steps: l.steps.map((s) => ({ ...s })) })), ways = f.ways.map((w) => ({ ...w, steps: w.steps.map((s) => ({ ...s })) }));
+  q.forEach((z, si) => {
+    const s = sc[si], marks = [];
+    z.p.ev.forEach((e) => {
+      const k = /^fix-(\d+)-(\d+)-(\d+)$/.exec(e.id);
+      if (k) marks.push([+k[1], +k[2], +k[3], e]);
+    });
+    if (!marks.length) return;
+    const bit = placed(z.p, z.ev, z.xs, s.w), own = marks.map((k) => z.ev.findIndex((c) => c.t === k[3].t && Math.abs(c.v - k[3].v) < 14));
+    own.forEach((i) => {
+      if (i < 0) return;
+      const a = Math.max(0, Math.floor(z.xs[i] - 3)), b = Math.min(s.w, Math.ceil(z.xs[i] + z.ev[i].w + 16));
+      for (let y = 0; y < s.h; y++) for (let x = a; x < b; x++) bit[y * s.w + x] = 0;
+    });
+    const near2 = farness(bit, s.w, s.h);
+    s.free = s.bit.map((v, i) => v && near2[i] > 1.5 ? 1 : 0);
+    marks.forEach(([k, j, r, e], n) => {
+      const i = own[n];
+      if (i < 0) return;
+      const lo = i ? z.xs[i - 1] + z.ev[i - 1].w + 10 : s.from, hi = i < z.xs.length - 1 ? z.xs[i + 1] - 8 : s.w - 14, val = splitGap(plan2[k].steps[j].t - (plan2[k].steps[j].i != null ? plan2[k].steps[j].gap : 0), plan2[k].steps[j].gap)[r], open = val >= 2;
+      if (val == null) return;
+      const hits = [];
+      for (let p = -8; p <= 16; p++) for (let x = lo; x <= hi; x++) {
+        const [a, c] = headAt(s, x + 6, CMP.up + 40 - p * 5);
+        if (open ? a > 0.72 && c < 0.45 : a > 0.76 && c > 0.9) hits.push({ p, x, v: a + (open ? 1 - c : c) });
+      }
+      if (!hits.length) return;
+      hits.sort((a, b) => b.v - a.v);
+      const keep2 = [hits[0]];
+      for (const h2 of hits) if (Math.abs(h2.x - hits[0].x) < 14 && keep2.every((q2) => Math.abs(q2.p - h2.p) > 1 || Math.abs(q2.p - h2.p) === 1 && Math.abs(q2.x - h2.x) > 7) && keep2.length < 4) keep2.push(h2);
+      const heads2 = keep2.map((h2) => toneAt(m, plan2[k].staff, h2.p)).sort((a, b) => a.n - b.n);
+      for (const w of [plan2[k].steps[j], ways[k].steps[j]]) w.heads = { ...w.heads, [r]: heads2 };
+      any = true;
+    });
+  });
+  return any ? { ...f, plan: plan2, ways } : null;
+}
+function toneAt(m, st, p) {
+  let c = null;
+  for (const x of kids(m.parentNode, "measure")) {
+    x.querySelectorAll("attributes > clef").forEach((k) => {
+      if ((k.getAttribute("number") || "1") === String(st)) c = k;
+    });
+    if (x === m) break;
+  }
+  const sign2 = c && txt(c, "sign") || "G", line2 = +(c && txt(c, "line") || { G: 2, F: 4, C: 3 }[sign2] || 2), n = ({ F: 24, C: 28 }[sign2] || 32) + 7 * +(c && txt(c, "clef-octave-change") || 0) - 2 * (line2 - 1) + p, step2 = "CDEFGAB"[(n % 7 + 7) % 7];
+  return { n, step: step2, oct: Math.floor(n / 7), alter: keyAlter(context(m).fifths, step2) };
+}
+function placeBars(view2) {
+  const P = parts();
+  if (!view2.places || view2.places.length !== P.length || P.some((p, k) => kids(p, "measure").length !== view2.places[k].length)) return;
+  view2.spots = /* @__PURE__ */ new WeakMap();
+  P.forEach((p, k) => kids(p, "measure").forEach((m, i) => view2.spots.set(m, view2.places[k][i])));
+}
+async function seenFixes(x, view2) {
+  if (!view2 || !view2.spots || !view2.spots.has(x.m)) return null;
+  const l = await lookAt(x, suggestions(x, CMP.pool, 3, true), view2);
+  if (!l || !l.length) return null;
+  const cost = (f) => f.cost + CMP.weight * f.look + CMP.absent * f.miss;
+  l.sort((a, b) => cost(a) - cost(b));
+  const seen = /* @__PURE__ */ new Set(), sound = (f) => f.ways.map((w) => w.steps.map((s) => {
+    const g = s.gap ? splitGap(s.t - (s.e ? s.gap : 0), s.gap).map((d, q) => (s.heads && s.heads[q] ? s.heads[q].map(pitchName).join("+") : "r") + d) : [];
+    return [...g, ...s.e && !s.gone ? [(s.rest ? "r" : s.e.i + "n") + s.d] : []].join(" ");
+  }).filter(Boolean).join(" ")).join("|");
+  return l.filter((f) => {
+    const k = sound(f);
+    return cost(f) < cost(l[0]) + 2.5 && !seen.has(k) && seen.add(k);
+  }).slice(0, 3);
+}
+async function scanCut(x, view2) {
+  const pl = view2.spots.get(x.m), pg = await fittedPage(view2, pl), { k, dx, dy } = pg.fit, X = Math.max(0, Math.round((pl.x + dx - 4) * k)), Y = Math.max(0, Math.round((pl.y[0] + dy - 32) * k)), w = Math.min(pg.w - X, Math.round((pl.w + 8) * k)), h2 = Math.min(pg.h - Y, Math.round((pl.y[pl.y.length - 1] - pl.y[0] + 112) * k)), c = document.createElement("canvas");
+  c.width = w;
+  c.height = h2;
+  const g = c.getContext("2d"), d = g.createImageData(w, h2);
+  for (let j = 0; j < h2; j++) for (let i = 0; i < w; i++) {
+    const v = pg.g[(Y + j) * pg.w + X + i], o = (j * w + i) * 4;
+    d.data[o] = d.data[o + 1] = d.data[o + 2] = v;
+    d.data[o + 3] = 255;
+  }
+  g.putImageData(d, 0, 0);
+  c.style.width = Math.round((pl.w + 8) * 0.62) + "px";
+  return c;
 }
 const FIN = {
   press: 1.05,
@@ -7995,6 +8561,9 @@ async function finish(list, o) {
   const ok = edit(() => done.forEach(usePlan));
   main.scrollTop = top;
   closeDlg();
+  if (ok) done.forEach((r) => {
+    if ((r.pid || null) === (S.only || null)) r.pages = S.pages;
+  });
   if (ok) finishReport(done, bad, o);
   return ok ? done : null;
 }
@@ -8214,7 +8783,11 @@ function save(ask) {
   say("\u201E" + n + "\u201C wurde an den Browser \xFCbergeben und landet im Ordner f\xFCr Downloads.");
 }
 const safe = (s) => s.replace(/[\\/:*?"<>|]/g, "-");
-const partFile = (p) => safe(base() + " - " + partName(p)) + ".musicxml";
+const withPart = (n, p) => {
+  const x = safe(partName(p)).toLowerCase(), l = safe(n).toLowerCase();
+  return parts().length === 1 && [l, l.replace(/ \d+$/, "")].some((y) => y.endsWith(" - " + x)) ? n : n + " - " + partName(p);
+};
+const partFile = (p) => safe(withPart(base(), p)) + ".musicxml";
 function partDoc(p) {
   const id = p.getAttribute("id"), d = viewDoc(id, false);
   d.querySelectorAll('measure[id^="mt"]').forEach((m) => m.removeAttribute("id"));
@@ -8305,7 +8878,7 @@ function partsDialog() {
       } }, "Drucken"),
       " ",
       h("button", { type: "button", onclick: () => {
-        deliver(dated(partFile(p)), asFile(partDoc(p)), XMLT);
+        deliver(partFile(p), asFile(partDoc(p)), XMLT);
       } }, "Speichern")
     )));
   });
@@ -8322,7 +8895,7 @@ function partsDialog() {
     parts().forEach((p, i) => {
       z[(i + 1 < 10 ? "0" : "") + (i + 1) + " " + partFile(p)] = new TextEncoder().encode(asFile(partDoc(p)));
     });
-    deliver(dated(safe(base())) + " - Einzelstimmen.zip", fflate.zipSync(z), "application/zip");
+    deliver(safe(base()) + " - Einzelstimmen.zip", fflate.zipSync(z), "application/zip");
   }]]);
 }
 const D = {
@@ -9178,22 +9751,28 @@ async function pagesToPdf(svgs, format, note) {
   return buildPdf(pages, Math.round(w * 7200) / 100, Math.round(hh * 7200) / 100);
 }
 
-/* Das Datum vorn im Namen bleibt bei jedem weiteren PDF desselben Stücks gleich, damit forScore die alte Fassung ersetzen kann */
-function pdfDate() {
-  const dates = JSON.parse(localStorage.getItem('mymusicscores-pdf') || '{}');
-  if (!dates[piece]) {
-    dates[piece] = today();
-    try { localStorage.setItem('mymusicscores-pdf', JSON.stringify(dates)); } catch (error) { console.error(error); }
-  }
-  return dates[piece];
+/* Früher stand ein Datum vor dem Namen. Stücke, die so schon in forScore sind, behalten es, damit forScore die alte Fassung ersetzen kann */
+const oldDate = () => JSON.parse(localStorage.getItem('mymusicscores-pdf') || '{}')[piece];
+/* Zwei verschiedene Stücke dürfen nicht dasselbe PDF ergeben, sonst ersetzt forScore das falsche: Das zweite heißt „Marsch 2“.
+   Jedes Stück behält seinen Namen, solange sein Titel gleich bleibt: { Kennung: [Titel, Name] } */
+function pdfStem(wanted) {
+  const names = JSON.parse(localStorage.getItem('mymusicscores-pdfnamen') || '{}');
+  if (names[piece] && names[piece][0] === wanted) return names[piece][1];
+  const taken = new Set(Object.entries(names).filter(([id]) => id !== piece).map(([, [, name]]) => name.toLowerCase()));
+  let stem = wanted;
+  for (let n = 2; taken.has(stem.toLowerCase()); n++) stem = wanted + ' ' + n;
+  names[piece] = [wanted, stem];
+  try { localStorage.setItem('mymusicscores-pdfnamen', JSON.stringify(names)); } catch (error) { console.error(error); }
+  return stem;
 }
 function finishedPdf(data, part) {
   const [title, composer] = META();
   const name = part ? partName(part) : '';
   const heading = title || base();
-  const file = pdfName(part);
-  const plain = safe(heading) + (name ? ' - ' + safe(name) : '') + '.pdf';
-  const known = dated(file) === file ? file : pdfDate() + ' ' + (title ? plain : file);
+  const plain = safe(title || pdfName().replace(/\.pdf$/, ''));
+  const date = oldDate();
+  const stem = pdfStem(date && !/^\d{4}-\d\d-\d\d(?!\d)/.test(plain) ? date + ' ' + plain : plain);
+  const known = safe(part ? withPart(stem, part) : stem) + '.pdf';
   return new File([pdfInfo(data, { Title: heading + (name ? ' - ' + name : ''), Author: composer, Keywords: name })], known, { type: 'application/pdf' });
 }
 
@@ -9448,17 +10027,19 @@ save = () => {
 /* ---------- Alle Stücke sichern und wieder einlesen ---------- */
 /* Jede App auf dem Home-Bildschirm hat eigene Stücke. Diese Datei bringt sie in eine neu hinzugefügte App oder auf ein anderes iPad. */
 const LISTING = 'stuecke.json';
+const today = (d = new Date()) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 async function backupPieces() {
   storeNow();
   if (!await writing) return;
   const records = await shelf.all();
   if (!records.length) { say('Es gibt noch keine Stücke zum Sichern.', true); return; }
   const dates = JSON.parse(localStorage.getItem('mymusicscores-pdf') || '{}');
+  const names = JSON.parse(localStorage.getItem('mymusicscores-pdfnamen') || '{}');
   const content = {};
   const listing = records.map(({ id, name, title, changed, xml }, i) => {
     const file = String(i + 1).padStart(2, '0') + ' ' + safe(name.replace(/\.[^.]*$/, '')) + '.musicxml';
     content[file] = fflate.strToU8(xml);
-    return { file, id, name, title, changed, pdf: dates[id] };
+    return { file, id, name, title, changed, pdf: dates[id], pdfName: names[id] };
   });
   content[LISTING] = fflate.strToU8(JSON.stringify(listing));
   const backup = new File([fflate.zipSync(content)], today() + ' MyMusicScores alle Stücke.zip', { type: 'application/zip' });
@@ -9472,16 +10053,19 @@ async function restorePieces(file) {
   const content = fflate.unzipSync(new Uint8Array(await file.arrayBuffer()));
   if (!content[LISTING]) return false;
   const dates = JSON.parse(localStorage.getItem('mymusicscores-pdf') || '{}');
+  const names = JSON.parse(localStorage.getItem('mymusicscores-pdfnamen') || '{}');
   let added = 0;
   let present = 0;
-  for (const { file: name, pdf, ...record } of JSON.parse(fflate.strFromU8(content[LISTING]))) {
+  for (const { file: name, pdf, pdfName: known, ...record } of JSON.parse(fflate.strFromU8(content[LISTING]))) {
     if (!content[name]) throw new Error('In der Sicherung fehlt „' + name + '“.');
     if (await shelf.get(record.id)) { present++; continue; }
     await shelf.put({ ...record, xml: fflate.strFromU8(content[name]) });
     if (pdf) dates[record.id] = pdf;
+    if (known) names[record.id] = known;
     added++;
   }
   localStorage.setItem('mymusicscores-pdf', JSON.stringify(dates));
+  localStorage.setItem('mymusicscores-pdfnamen', JSON.stringify(names));
   await listPieces();
   say((added === 1 ? 'Ein Stück' : added + ' Stücke') + ' eingelesen.' + (present ? ' ' + (present === 1 ? 'Eines war' : present + ' waren') + ' schon da und ' + (present === 1 ? 'blieb' : 'blieben') + ' unverändert.' : ''));
   return true;
