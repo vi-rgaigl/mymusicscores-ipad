@@ -1,7 +1,7 @@
 'use strict';
 /* Hält das Programm auf dem Gerät bereit, damit es ohne Internet startet. Noten kommen hier nie vorbei.
    build.cjs setzt die Kennung der Fassung und die Dateiliste ein. */
-const CACHE = 'mymusicscores-7f3bf1b164ce';
+const CACHE = 'mymusicscores-30c8b6a4ad57';
 const FILES = ["./","icon-180.png","icon-192.png","icon-512.png","manifest.webmanifest"];
 
 /* cache: 'reload' umgeht den Zwischenspeicher des Browsers, sonst käme nach einem Update die alte Seite wieder */

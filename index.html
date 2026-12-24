@@ -114,7 +114,7 @@ footer { padding: 5px calc(12px + env(safe-area-inset-right)) calc(5px + env(saf
 main { padding: 12px; -webkit-overflow-scrolling: touch; }
 button, select { min-height: 42px; min-width: 42px; }
 .m > button { min-height: 40px; padding: 6px 9px; }
-.pop { max-height: calc(100dvh - 130px); -webkit-overflow-scrolling: touch; }
+.pop { z-index: 6; max-height: calc(100dvh - 130px); -webkit-overflow-scrolling: touch; }
 .pop button { min-height: 40px !important; padding: 6px 12px !important; }
 .pop kbd, #drums kbd { display: none; }
 /* unter 16 Pixeln vergrößert Safari beim Antippen eines Feldes die ganze Seite */
@@ -125,6 +125,9 @@ input[type=range] { height: 34px; }
 #fingers button { min-width: 46px; }
 #pitches { display: flex; gap: 6px; }
 #fingers .gap { width: 8px; }
+#start button { margin-bottom: 6px; }
+.box ol { padding-left: 22px; }
+.box ol li { display: list-item; border: 0; padding: 4px 0; }
 .pieces { list-style: none; margin: 14px 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: #fff; text-align: left; }
 .pieces li { display: flex; align-items: center; border-bottom: 1px solid var(--line); padding: 4px; }
 .pieces li:last-child { border: 0; }
@@ -7721,6 +7724,175 @@ function prepareScanApp() {
   }
   scanAppBar();
 }
+/* ---------- Von der Scan-App her, zu forScore hin ----------
+   Fertige PDFs entstehen hier selbst, damit sie ohne Umweg über den Druckdialog ins Teilen-Menü kommen. Jede Seite ist ein Graustufenbild
+   mit 300 dpi, gezeichnet aus demselben Notenbild wie auf dem Bildschirm. */
+const DPI = 300;
+/* Safari verweigert größere Zeichenflächen; A3 kommt deshalb auf etwas unter 300 dpi */
+const MAX_PIXELS = 16e6;
+
+/* Zeichnet eine Seite und liefert sie als Bilddaten mit 16 Graustufen, je zwei Bildpunkte in einem Byte */
+async function drawPage(svg, width, height) {
+  const picture = svg.cloneNode(true);
+  picture.setAttribute('width', width);
+  picture.setAttribute('height', height);
+  const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(picture)], { type: 'image/svg+xml' }));
+  const canvas = h('canvas', { width, height });
+  try {
+    const image = new Image();
+    await new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = () => reject(new Error('Die Seite ließ sich nicht zeichnen.'));
+      image.src = url;
+    });
+    const paint = canvas.getContext('2d', { willReadFrequently: true });
+    const draw = () => { paint.fillStyle = '#fff'; paint.fillRect(0, 0, width, height); paint.drawImage(image, 0, 0, width, height); };
+    draw();
+    /* Safari lädt die eingebettete Notenschrift erst beim ersten Zeichnen; ohne zweiten Durchgang fehlte etwa die Note in der Tempoangabe */
+    if (picture.querySelector('style')) { await new Promise((resolve) => setTimeout(resolve, 80)); draw(); }
+    const row = Math.ceil(width / 2);
+    const out = new Uint8Array(row * height);
+    for (let top = 0; top < height; top += 256) {
+      const lines = Math.min(256, height - top);
+      const { data } = paint.getImageData(0, top, width, lines);
+      for (let y = 0; y < lines; y++) {
+        for (let x = 0; x < width; x++) {
+          const at = (y * width + x) * 4;
+          const gray = Math.round((data[at] * 0.3 + data[at + 1] * 0.59 + data[at + 2] * 0.11) / 17);
+          out[(top + y) * row + (x >> 1)] |= x & 1 ? gray : gray << 4;
+        }
+      }
+    }
+    return fflate.zlibSync(out, { level: 6 });
+  } finally {
+    URL.revokeObjectURL(url);
+    /* gibt den Speicher der Zeichenfläche sofort frei */
+    canvas.width = canvas.height = 0;
+  }
+}
+
+/* PDF aus Seitenbildern: [{ width, height, data }], Papiergröße in Punkt */
+function buildPdf(pages, paperWidth, paperHeight) {
+  const chunks = [];
+  const starts = [];
+  let length = 0;
+  const add = (part) => { const bytes = typeof part === 'string' ? Uint8Array.from(part, (c) => c.charCodeAt(0)) : part; chunks.push(bytes); length += bytes.length; };
+  const object = (number, ...parts) => { starts[number] = length; add(`${number} 0 obj\n`); parts.forEach(add); add('\nendobj\n'); };
+  add('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  object(1, '<</Type/Catalog/Pages 2 0 R>>');
+  object(2, `<</Type/Pages/Count ${pages.length}/Kids[${pages.map((_, i) => `${3 + i * 3} 0 R`).join(' ')}]>>`);
+  pages.forEach(({ width, height, data }, i) => {
+    const n = 3 + i * 3;
+    const content = `q ${paperWidth} 0 0 ${paperHeight} 0 0 cm /Seite Do Q`;
+    object(n, `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${paperWidth} ${paperHeight}]/Contents ${n + 1} 0 R/Resources<</XObject<</Seite ${n + 2} 0 R>>>>>>`);
+    object(n + 1, `<</Length ${content.length}>>\nstream\n${content}\nendstream`);
+    object(n + 2, `<</Type/XObject/Subtype/Image/Width ${width}/Height ${height}/ColorSpace/DeviceGray/BitsPerComponent 4/Filter/FlateDecode/Length ${data.length}>>\nstream\n`, data, '\nendstream');
+  });
+  const table = length;
+  add(`xref\n0 ${starts.length}\n0000000000 65535 f \n${starts.slice(1).map((start) => `${String(start).padStart(10, '0')} 00000 n \n`).join('')}`);
+  add(`trailer\n<</Size ${starts.length}/Root 1 0 R>>\nstartxref\n${table}\n%%EOF\n`);
+  const out = new Uint8Array(length);
+  let at = 0;
+  for (const chunk of chunks) { out.set(chunk, at); at += chunk.length; }
+  return out;
+}
+
+async function pagesToPdf(svgs, format, note) {
+  const [w, hh] = paper(format).map((tenths) => tenths / 254);
+  const dpi = Math.min(DPI, Math.sqrt(MAX_PIXELS / (w * hh)));
+  const width = Math.round(w * dpi);
+  const height = Math.round(hh * dpi);
+  const pages = [];
+  for (const svg of svgs) {
+    say(note + 'Seite ' + (pages.length + 1) + ' von ' + svgs.length + ' …');
+    await tick();
+    pages.push({ width, height, data: await drawPage(svg, width, height) });
+  }
+  return buildPdf(pages, Math.round(w * 7200) / 100, Math.round(hh * 7200) / 100);
+}
+
+/* Das Datum vorn im Namen bleibt bei jedem weiteren PDF desselben Stücks gleich, damit forScore die alte Fassung ersetzen kann */
+function pdfDate() {
+  const dates = JSON.parse(localStorage.getItem('mymusicscores-pdf') || '{}');
+  if (!dates[piece]) {
+    dates[piece] = today();
+    try { localStorage.setItem('mymusicscores-pdf', JSON.stringify(dates)); } catch (error) { console.error(error); }
+  }
+  return dates[piece];
+}
+function finishedPdf(data, part) {
+  const [title, composer] = META();
+  const name = part ? partName(part) : '';
+  const heading = title || base();
+  const file = pdfName(part);
+  const plain = safe(heading) + (name ? ' - ' + safe(name) : '') + '.pdf';
+  const known = dated(file) === file ? file : pdfDate() + ' ' + (title ? plain : file);
+  return new File([pdfInfo(data, { Title: heading + (name ? ' - ' + name : ''), Author: composer, Keywords: name })], known, { type: 'application/pdf' });
+}
+
+let making = false;
+/* make liefert die fertigen Dateien. Danach ein eigener Knopf: Das Teilen-Menü darf sich nur direkt nach einem Tipp öffnen. */
+async function offerPdf(make) {
+  if (making) { say('Es entsteht schon ein PDF.'); return; }
+  making = true;
+  try {
+    stop();
+    const files = await make();
+    say(files.length === 1 ? 'Das PDF ist fertig.' : files.length + ' PDFs sind fertig.');
+    dialog(files.length === 1 ? 'PDF ist fertig' : files.length + ' PDFs sind fertig', [
+      h('ul', null, ...files.map((file) => h('li', null, file.name))),
+      h('p', null, 'Tippe auf „Weitergeben“ und dann auf forScore. Fehlt forScore in der Reihe, steht es ganz rechts unter „Mehr“.'),
+    ], 'Weitergeben …', () => { handFiles(files); });
+  } catch (error) {
+    console.error(error);
+    say('Das PDF ließ sich nicht erstellen. Nimm so lange „Drucken …“.', true);
+  } finally {
+    making = false;
+  }
+}
+const viewToPdf = () => offerPdf(async () => {
+  fillAll();
+  const part = S.only && parts().find((p) => p.getAttribute('id') === S.only);
+  const svgs = [...$('pages').children].map((page) => page.querySelector('svg').cloneNode(true));
+  return [finishedPdf(await pagesToPdf(svgs, { ...fmt() }, ''), part)];
+});
+const partsToPdf = (list) => offerPdf(async () => {
+  const files = [];
+  const used = {};
+  for (const part of list) {
+    const end = fillPrintBox([part]);
+    const svgs = [...$('printbox').children].map((page) => page.querySelector('svg').cloneNode(true));
+    end();
+    const file = finishedPdf(await pagesToPdf(svgs, { ...S.fmt.part }, list.length > 1 ? partName(part) + ', ' : ''), part);
+    used[file.name] = (used[file.name] || 0) + 1;
+    files.push(used[file.name] > 1 ? new File([file], file.name.replace(/\.pdf$/, ' (' + used[file.name] + ').pdf'), { type: file.type }) : file);
+  }
+  return files;
+});
+
+/* ---------- Scan-App ----------
+   Sheet Music Scanner nennt keine eigene Adresse zum Öffnen. Ein Kurzbefehl kann es, und den darf eine Web-App starten:
+   https://support.apple.com/guide/shortcuts/run-a-shortcut-from-a-url-apd624386f42/ios */
+const SHORTCUT = 'Noten scannen';
+const openAddress = (address) => { const link = h('a', { href: address }); document.body.append(link); link.click(); link.remove(); };
+function runScanApp() {
+  storeNow();
+  openAddress('shortcuts://run-shortcut?name=' + encodeURIComponent(SHORTCUT));
+  say('In Sheet Music Scanner als MusicXML ausgeben und in „Dateien“ sichern, dann hier „Datei öffnen“.');
+}
+function scanSetup() {
+  dialog('Noten scannen einrichten', [
+    h('p', null, 'Einmal nötig, danach öffnet „Noten scannen“ gleich Sheet Music Scanner:'),
+    h('ol', null,
+      h('li', null, 'Öffne die App „Kurzbefehle“ und tippe auf das Plus.'),
+      h('li', null, 'Füge die Aktion „App öffnen“ hinzu und wähle Sheet Music Scanner.'),
+      h('li', null, 'Nenne den Kurzbefehl genau „' + SHORTCUT + '“ und sichere ihn.')),
+  ], 'Eingerichtet, jetzt öffnen', () => {
+    try { localStorage.setItem('mymusicscores-scan', '1'); } catch (error) { console.error(error); }
+    runScanApp();
+  }, [['Kurzbefehle öffnen', () => openAddress('shortcuts://create-shortcut')]]);
+}
+const scanSheet = () => (localStorage.getItem('mymusicscores-scan') ? runScanApp() : scanSetup());
 /* ---------- iPad-Fassung ----------
    Läuft nach dem Notenprogramm aus ../../src und teilt sich mit ihm den Namensraum. Hier steht nur, was auf dem Tablet anders ist:
    Stücke liegen in der Datenbank des Geräts und werden von selbst gespeichert, Finger ersetzen Maus und Tastatur. */
@@ -7866,21 +8038,22 @@ async function piecesDialog() {
 
 /* ---------- Weitergeben ---------- */
 /* Über das Teilen-Menü nach „Dateien“ (auch Google Drive), AirDrop oder in eine andere App; sonst als Download */
-async function hand(name, data, type) {
-  const file = new File([data], name, { type });
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+async function handFiles(files) {
+  const what = files.length === 1 ? '„' + files[0].name + '“' : files.length + ' Dateien';
+  if (navigator.canShare && navigator.canShare({ files })) {
     try {
-      await navigator.share({ files: [file] });
-      say('„' + name + '“ ist weitergegeben.');
+      await navigator.share({ files });
+      say(what + (files.length === 1 ? ' ist' : ' sind') + ' weitergegeben.');
       return;
     } catch (error) {
       if (error.name === 'AbortError') { say('Nicht weitergegeben.'); return; }
       console.error(error);
     }
   }
-  give(name, data, type);
-  say('„' + name + '“ liegt bei den Downloads in „Dateien“.');
+  files.forEach((file) => give(file.name, file, file.type));
+  say(what + (files.length === 1 ? ' liegt' : ' liegen') + ' bei den Downloads in „Dateien“.');
 }
+const hand = (name, data, type) => handFiles([new File([data], name, { type })]);
 deliver = hand;
 save = () => {
   /* Das Teilen-Menü öffnet sich nur unmittelbar nach dem Antippen, deshalb hier nichts abwarten */
@@ -7915,7 +8088,28 @@ const rename = (from, to, action) => {
   if (action) button.onclick = () => { menu(null); guard(action)(); };
 };
 rename('Speichern als MusicXML', 'Weitergeben als MusicXML …');
-rename('Drucken oder als PDF sichern …', 'Drucken oder als PDF sichern …', printWhole);
+rename('Drucken oder als PDF sichern …', 'Drucken …', printWhole);
+/* neue Einträge neben einem vorhandenen; die Bedingung (Partitur offen) gilt mit */
+function insert(neighbour, text, action, ready) {
+  const button = h('button', { type: 'button', role: 'menuitem', onclick: () => { menu(null); guard(action)(); } }, h('span', null, text));
+  entry(neighbour).before(button);
+  items.push([button, ready]);
+}
+insert('Drucken …', 'Als PDF an forScore …', viewToPdf, can.doc);
+insert('Weitergeben als MusicXML …', 'Noten scannen …', scanSheet, can.any);
+insert('Papierformat und Notengröße …', 'Noten scannen einrichten …', scanSetup, can.any);
+const showParts = partsDialog;
+partsDialog = () => {
+  showParts();
+  const rows = $('dlg').querySelectorAll('li > span:last-child');
+  parts().forEach((part, i) => {
+    const button = [...rows[i].children].find((child) => child.textContent === 'Drucken');
+    button.textContent = 'PDF';
+    button.onclick = () => { closeDlg(); partsToPdf([part]); };
+  });
+  $('dlg').querySelector('.btns').prepend(h('button', { type: 'button', className: 'main', onclick: () => { closeDlg(); partsToPdf(parts()); } }, 'Alle als PDF an forScore'));
+};
+[...document.querySelectorAll('#menu .pop button')].filter((button) => button.firstChild.textContent === 'Einzelstimmen …').forEach((button) => { button.onclick = () => { menu(null); guard(() => partsDialog())(); }; });
 rename('Programm beenden', 'Meine Stücke …', piecesDialog);
 /* iPadOS löst beim Antippen auch „Maus darüber“ aus; das Menü ginge damit auf und sofort wieder zu */
 document.querySelectorAll('#menu .m').forEach((item) => { item.onmouseenter = null; });
@@ -7925,6 +8119,7 @@ $('restore').remove();
 const [intro, formats] = $('start').querySelectorAll('p');
 intro.textContent = 'Lege eine neue Partitur an oder öffne eine Notendatei. Alles bleibt auf diesem iPad, Änderungen werden von selbst gespeichert.';
 formats.textContent = 'MusicXML zum Bearbeiten, MEI und ABC zum Ansehen';
+$('open2').after(' ', h('button', { type: 'button', id: 'scansheet', onclick: scanSheet }, 'Noten scannen'));
 $('start').append(h('ul', { className: 'pieces' }), h('p', { id: 'offline' }));
 
 /* In der App und im Browser sind die Stücke getrennt gespeichert, deshalb vor dem Arbeiten auf den Home-Bildschirm */
