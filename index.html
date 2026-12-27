@@ -45,6 +45,8 @@ main{flex:1 1 58%;min-width:0;overflow:auto;padding:20px;position:relative}
 .page g.mRest rect,.page g.rest rect,.page g.note rect{pointer-events:all}
 body.pull,body.pull .page *{cursor:grabbing!important}
 #pullline{position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:7}
+#order{max-height:55vh;overflow:auto}#order li{display:flex;align-items:center;gap:8px;cursor:grab;user-select:none;-webkit-user-select:none}#order .name{flex:1}#order .grip{color:#8a857c;padding:6px 8px;margin:-6px 0 -6px -8px;touch-action:none}#order li.on .name{font-weight:600}#order li.drag{background:var(--selbg,#dfeaf6);cursor:grabbing}
+#staffghost{position:fixed;pointer-events:none;z-index:7;display:flex;flex-direction:column;justify-content:space-between}#staffghost i{display:block;height:0;border-top:1.3px solid var(--sel)}
 #pullline line{stroke:var(--sel);stroke-width:1.3;stroke-dasharray:4 3}#pullline rect{fill:none;stroke:var(--sel);stroke-width:1.5}
 main:focus{outline:none}
 #start{max-width:560px;margin:9vh auto;text-align:center}
@@ -218,7 +220,7 @@ ready.catch((e) => {
   console.error(e);
   say("Das Programm konnte nicht starten. Dieser Browser ist daf\xFCr vermutlich zu alt.", true);
 });
-const OPT = { pageWidth: 2100, pageHeight: 2970, scale: 100, svgViewBox: true, footer: "none", header: "auto", breaks: "auto", condense: "none", justifyVertically: false, pageMarginTop: 100, pageMarginBottom: 100, pageMarginLeft: 100, pageMarginRight: 100, unit: 7 };
+const OPT = { pageWidth: 2100, pageHeight: 2970, scale: 100, svgViewBox: true, footer: "none", header: "auto", breaks: "auto", condense: "none", justifyVertically: false, pageMarginTop: 100, pageMarginBottom: 100, pageMarginLeft: 100, pageMarginRight: 100, unit: 7, spacingSystem: 4 };
 function inflate(el) {
   const bin = atob(el.textContent.trim()), u = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
@@ -768,6 +770,7 @@ function withBreaks(d, pid) {
       else c.remove();
     }
   });
+  if (pid) gapsForPart(d);
   const br = breaksOf(pid);
   if (!Object.keys(br).length) return d;
   if (d === S.doc) d = d.cloneNode(true);
@@ -914,13 +917,14 @@ function load() {
   S.rests = {};
   if (S.only && !(S.doc && parts().some((p) => p.getAttribute("id") === S.only))) S.only = null;
   const F = fmt(), [w, h2] = paper(), satz = satzOf(S.only), want = wantSize(), setNotes = (x, breaks) => {
+    last = [x, breaks];
     const t = performance.now();
     if (!(S.doc ? engrave(S.tk, x, S.keys, breaks) : S.tk.loadData(x))) throw new Error("Die Noten konnten nicht gesetzt werden.");
     ms = performance.now() - t;
   };
   let ms = 0;
-  const lines = S.doc ? (S.only ? parts().filter((p) => p.getAttribute("id") === S.only) : parts()).reduce((a, p) => a + staves(p), 0) : 0, key = [S.only, F.p, F.land, F.size, lines, ...satz ? [satz.size, satz.gap] : []].join();
-  let again = null;
+  const lines = S.doc ? (S.only ? parts().filter((p) => p.getAttribute("id") === S.only) : parts()).reduce((a, p) => a + staves(p), 0) : 0, key = [S.only, F.p, F.land, F.size, lines, ...satz ? [satz.size, satz.gap] : [], ...S.doc && !vast() ? gapKey() : []].join();
+  let again = null, last = null;
   const go = (sc2) => {
     sc2 = Math.round(sc2 * 1e4) / 1e4;
     const W = Math.round(w / sc2), H = Math.round(h2 / sc2), M = Math.min(500, Math.round(PAPER[F.p][2] / sc2));
@@ -931,7 +935,8 @@ function load() {
     S.tk.setOptions({ justifyVertically: !!satz && !S.trial, spacingStaff: satz ? satz.gap : 12, noJustification: !!(S.trial && S.trial.natural) });
     if (again) {
       S.tk.setOptions(again);
-      S.tk.redoLayout();
+      if (S.keys.gaps) setNotes(...last);
+      else S.tk.redoLayout();
     } else if (S.doc) again = layout(S.only ? unnamed(viewDoc(S.only, S.multi)) : viewDoc(null), S.trial ? S.trial.br : breaksOf(S.only), H, M, setNotes, !!satz);
     else setNotes(S.raw[0]);
     S.pages = S.tk.getPageCount();
@@ -1192,6 +1197,11 @@ function mark() {
       const i = CSS.escape(S.sign.id);
       document.querySelectorAll('.page g[id="' + i + '"],.page g.id-' + i).forEach((g) => g.classList.add("sel"));
     } else S.sign.g.classList.add("sel");
+  }
+  const k = block();
+  if (k) {
+    k.rows.forEach((r) => kids(r.p, "measure").slice(k.a, k.b + 1).forEach((m) => rowNotes(m, r.st).forEach((n) => on(n.getAttribute("id"), "sel"))));
+    return;
   }
   if (S.sel2) [].concat(...range().map(group)).forEach((n) => on(n.getAttribute("id"), "sel"));
   else on(S.sel, "sel");
@@ -1662,7 +1672,7 @@ function needPitch() {
   return n;
 }
 function select(id) {
-  S.sign = null;
+  S.sign = S.block = null;
   S.sel = id;
   S.sel2 = S.last = null;
   mark();
@@ -1771,7 +1781,10 @@ function delStaff() {
     if (cnt > 1) cutStaff(p, +staff(n), cnt);
     else {
       if (all.length < 2) throw new Error("Die einzige Notenzeile l\xE4sst sich nicht l\xF6schen.");
-      if (p === all[0]) handOver(p, all[1]);
+      if (p === all[0]) {
+        handOver(p, all[1]);
+        dropTopGap(all[1]);
+      }
       scorePart(p).remove();
       p.remove();
       const list = S.doc.querySelector("part-list");
@@ -1832,6 +1845,7 @@ function cutStaff(p, s, cnt) {
     untie(n);
     dropSpans(n);
   }
+  cutGaps(p, s);
   for (const m of kids(p, "measure")) {
     const touched2 = /* @__PURE__ */ new Set(), mine = (c) => +(txt(c, "staff") || 1) === s;
     for (const c of [...m.children]) {
@@ -2434,7 +2448,7 @@ function swap(from, to) {
 }
 const sigOf = (f) => f < 0 ? -f + "f" : f > 0 ? f + "s" : "0";
 function keyPlan(d) {
-  const bars = {}, mute = /* @__PURE__ */ new Set();
+  const bars = {}, mute = /* @__PURE__ */ new Set(), gaps = gapPlan(d, kindNow());
   let from = 0;
   for (const p of d.querySelectorAll("score-partwise > part")) {
     const ms = kids(p, "measure"), count = Math.max(1, ...[...p.querySelectorAll("attributes > staves")].map((e) => +e.textContent || 1));
@@ -2459,8 +2473,8 @@ function keyPlan(d) {
     from += count;
   }
   const at = Object.keys(bars);
-  if (!at.length) return { bars: null, mute: /* @__PURE__ */ new Set() };
-  return { bars: at.some((i) => bars[i].length !== from - mute.size || bars[i].some((k) => k[1] !== bars[i][0][1])) ? bars : null, mute };
+  if (!at.length) return { bars: null, mute: /* @__PURE__ */ new Set(), gaps };
+  return { bars: at.some((i) => bars[i].length !== from - mute.size || bars[i].some((k) => k[1] !== bars[i][0][1])) ? bars : null, mute, gaps };
 }
 function ownKeys(mei, plan2) {
   let i = 0;
@@ -2471,17 +2485,27 @@ function ownKeys(mei, plan2) {
   });
 }
 function engrave(tk, xml, plan2, breaks) {
-  if (!plan2.bars) return tk.loadData(xml);
+  const g = plan2.gaps;
+  tk.setOptions({ spacingSystem: OPT.spacingSystem });
+  if (!plan2.bars && !g) return tk.loadData(xml);
   tk.setOptions({ breaks: "none", inputFrom: "xml" });
   if (!tk.loadData(xml)) return false;
-  const mei = ownKeys(tk.getMEI(), plan2.bars);
+  let mei = tk.getMEI(), lines = null;
+  if (plan2.bars) mei = ownKeys(mei, plan2.bars);
   tk.setOptions({ breaks, inputFrom: "mei" });
+  if (g) {
+    if (breaks !== "none" && Object.keys(g.at).length) {
+      if (!tk.loadData(mei)) return false;
+      lines = lineStarts(tk);
+    }
+    mei = placeGaps(tk, mei, g, lines);
+  }
   const ok = tk.loadData(mei);
   tk.setOptions({ inputFrom: "xml" });
   return ok;
 }
 function renderPage(tk, n, plan2) {
-  const svg = tk.renderToSVG(n);
+  const svg = withoutLifts(tk.renderToSVG(n));
   if (!plan2 || plan2.bars || !plan2.mute.size) return svg;
   let no = 0;
   return svg.replace(/<g ([^>]*class="(measure|staff|keySig)\b)/g, (x, rest, c) => {
@@ -2554,7 +2578,7 @@ function measureSheet(s, svg) {
 }
 function touched(log) {
   const bars = /* @__PURE__ */ new Set(), long = [], index = /* @__PURE__ */ new Map();
-  let on = 1 / 0, head = false;
+  let on = 1 / 0, head = false, gap = false;
   const idx = (m) => {
     if (!index.has(m)) index.set(m, kids(m.parentNode, "measure").indexOf(m));
     return index.get(m);
@@ -2563,7 +2587,7 @@ function touched(log) {
   for (const r of log) {
     const e = r.target.nodeType === 1 ? r.target : r.target.parentNode, moved2 = [...r.addedNodes, ...r.removedNodes];
     if (r.type === "attributes" && r.attributeName === "id" || !S.doc.contains(r.target)) continue;
-    if ([...moved2, r.target].some((n) => n.nodeType === 7 && !n.data.startsWith("versatz "))) return null;
+    if ([...moved2, r.target].some((n) => n.nodeType === 7 && !/^(versatz|abstand) /.test(n.data))) return null;
     const m = e && e.nodeType === 1 ? e.closest("measure") : null;
     if (!m) {
       if (e && e.nodeType === 1 && (e.closest(HEAD2.join()) || e === S.doc.documentElement && moved2.every((n) => n.nodeType === 3 || HEAD2.includes(n.localName)))) {
@@ -2579,9 +2603,10 @@ function touched(log) {
     if (at) on = Math.min(on, i);
     if (i && (at || has("barline"))) bars.add(i - 1);
     if (has(SPAN)) long.push(i);
+    if (moved2.some((n) => n.nodeType === 7 && n.data.startsWith("abstand "))) gap = true;
   }
   if (long.length) for (let i = Math.min(...long); i <= Math.max(...long); i++) bars.add(i);
-  return { bars: [...bars], on, head };
+  return { bars: [...bars], on, head, gap };
 }
 function patch(log) {
   const l = S.laid;
@@ -2609,7 +2634,7 @@ function patch(log) {
   for (const s of near2) {
     if (!list.includes(s)) continue;
     let x = cutSheet(s);
-    if (drawnNotes(x) > s.notes * 1.1 + 4) {
+    if (drawnNotes(x) > s.notes * 1.1 + 4 || t.gap && s.box && !satzOf(null)) {
       const i = list.indexOf(s), next = list[i + 1] && list[i + 1].spill ? list[i + 1] : null, l2 = respace(next ? { ...s, to: next.to, starts: [] } : s, !!next);
       if (l2) {
         list.splice(i, next ? 2 : 1, ...l2);
@@ -2859,7 +2884,7 @@ function cutTk(x, box, more = {}) {
   const satz = satzOf(null);
   if (!S.tk3) S.tk3 = new verovio.toolkit();
   const [W, H, M] = box;
-  S.tk3.setOptions({ ...OPT, breaks: "encoded", pageWidth: W, pageHeight: H, pageMarginTop: M, pageMarginBottom: M, pageMarginLeft: M, pageMarginRight: M, unit: 7, inputFrom: "xml", spacingStaff: satz ? satz.gap : 12, justifyVertically: !!satz && box[1] < 6e4, ...more });
+  S.tk3.setOptions({ ...OPT, breaks: "encoded", pageWidth: W, pageHeight: H, pageMarginTop: M, pageMarginBottom: M, pageMarginLeft: M, pageMarginRight: M, unit: 7, inputFrom: "xml", spacingStaff: satz ? satz.gap : 12, justifyVertically: !!satz && box[1] < 6e4, ...x ? {} : { spacingSystem: S.tk3.getOptions().spacingSystem }, ...more });
   if (x ? !engrave(S.tk3, x.xml, x.plan, more.breaks || "encoded") : S.tk3.redoLayout()) throw new Error("Die Noten konnten nicht gesetzt werden.");
 }
 function cutSheet(s) {
@@ -2931,7 +2956,8 @@ function extend(id) {
   const a = byId(S.sel), b = byId(id);
   if (!a || !b) return;
   if (line(a).indexOf(group(b)[0]) < 0) {
-    say("Ein Bereich geht nur innerhalb einer Notenzeile und Stimme.", true);
+    const i = barNoOf(b);
+    spanBlock(i, i, rowAt(staffRows(), b));
     return;
   }
   S.sel2 = id;
@@ -2969,12 +2995,14 @@ function selMeasures() {
   return a;
 }
 function pitchOp(fn) {
+  if (block()) return eachLine(() => pitchOp(fn), true);
   const ns = heads().filter((n) => kid(n, "pitch"));
   if (!ns.length) throw new Error("W\xE4hle zuerst eine Note mit Tonh\xF6he aus.");
   ns.forEach(fn);
   measuresOf(ns).forEach(accidentals);
 }
 const shift = (d) => {
+  if (block()) return eachLine(() => shift(d), true);
   const dr = heads().filter((n) => kid(n, "unpitched"));
   if (dr.length) {
     for (const n of dr) {
@@ -3030,6 +3058,7 @@ function toRest(n) {
   return n;
 }
 function del() {
+  if (block()) return clearBlock();
   if (S.sel2) {
     const r = range();
     measuresOf(r).forEach((m2) => {
@@ -3059,7 +3088,8 @@ function dot() {
     buttons();
     return;
   }
-  edit(() => {
+  edit(function set2() {
+    if (block()) return eachLine(set2, true);
     for (const n of targets()) {
       const q = dur(n) / context(n.parentNode).div, v = VALS.find((v2) => v2[0] === q), b = v && TYPES.find((t) => t[1] === v[1])[0];
       if (!v || !v[2] && b < 0.125) throw new Error("Dieser Notenwert l\xE4sst sich nicht punktieren.");
@@ -3074,7 +3104,8 @@ function setDur(q) {
     buttons();
     return;
   }
-  edit(() => {
+  edit(function set2() {
+    if (block()) return eachLine(set2, true);
     const ids = targets().map((n) => n.getAttribute("id"));
     for (const i of ids) {
       const n = byId(i);
@@ -3379,6 +3410,7 @@ function clean(n) {
   if (no && !no.children.length) no.remove();
 }
 function sign(group_, name) {
+  if (block()) return eachLine(() => sign(group_, name), true);
   const ns = targets().map((n) => group(n)[0]).filter((n) => name === "fermata" || name === "breath-mark" || !isRest(n));
   if (!ns.length) throw new Error("Dieses Zeichen geh\xF6rt an eine Note, nicht an eine Pause.");
   const find = (n) => n.querySelector(name), all = ns.every(find);
@@ -3406,6 +3438,7 @@ function sign(group_, name) {
   }
 }
 function slur() {
+  if (block()) return eachLine(slur);
   let r = targets().map((n) => group(n)[0]);
   if (r.length === 1) {
     const x = line(r[0]);
@@ -3459,6 +3492,7 @@ function tieTo(a, b) {
   one(b, "stop");
 }
 function tie() {
+  if (block()) return eachLine(tie, true);
   const ms = /* @__PURE__ */ new Set();
   let any = false;
   for (const n of heads().filter((n2) => kid(n2, "pitch"))) {
@@ -3608,6 +3642,7 @@ function lead(n) {
   return x;
 }
 function dynamic(v) {
+  if (block()) return eachLine(() => dynamic(v));
   const n = targets()[0];
   dirs(n).forEach((d) => d.querySelector("dynamics") && d.remove());
   if (!v) return;
@@ -3625,6 +3660,7 @@ function dropWedge(d) {
   d.remove();
 }
 function hairpin(type) {
+  if (block()) return eachLine(() => hairpin(type));
   const r = targets().map((n) => group(n)[0]);
   if (r.length < 2) throw new Error("W\xE4hle zuerst einen Bereich aus: erste Note anklicken, letzte mit Umschalttaste anklicken.");
   const a = r[0], b = r[r.length - 1];
@@ -3662,6 +3698,7 @@ function octavesAt(n) {
   return v;
 }
 function octave(v) {
+  if (block()) return eachLine(() => octave(v));
   const r = targets().map((n) => group(n)[0]), a = r[0], b = r[r.length - 1], part = a.closest("part"), st = +staff(a), all = [...part.querySelectorAll("note,direction")], i = all.indexOf(a), j = all.indexOf(b);
   let any = false;
   for (const o of [...part.querySelectorAll("octave-shift")]) {
@@ -3690,6 +3727,7 @@ function octave(v) {
   g[g.length - 1].after(direction(b, pl, mkO("stop")));
 }
 function tremolo(v) {
+  if (block()) return eachLine(() => tremolo(v), true);
   const ns = targets().map((n) => group(n)[0]).filter((n) => !isRest(n) && !isGrace(n));
   if (!ns.length) throw new Error("Ein Tremolo geh\xF6rt an eine Note, nicht an eine Pause.");
   const cur = (n) => {
@@ -3709,6 +3747,7 @@ function tremolo(v) {
   }
 }
 function clearSigns() {
+  if (block()) return eachLine(clearSigns, true);
   for (const n of targets()) {
     const f = group(n)[0];
     dropSpans(f);
@@ -4405,6 +4444,7 @@ function canCut(m, len) {
   return ok;
 }
 function takeOut() {
+  if (block()) throw new Error("Ganze Takte entfernt \u201ETakt l\xF6schen\u201C im Men\xFC \u201ETakt\u201C. \u201EEntfernen und aufr\xFCcken\u201C ist f\xFCr einzelne Noten.");
   const r = targets().map((n) => group(n)[0]), ms = measuresOf(r);
   let next = null;
   for (const m of ms) {
@@ -4515,6 +4555,7 @@ function transpose(semi, all) {
   }
 }
 function copy(cut) {
+  const k = block();
   const r = S.sel2 ? range() : [group(need())[0]];
   const items2 = [], done = /* @__PURE__ */ new Set(), str = (x) => new XMLSerializer().serializeToString(x);
   for (const n of r.filter((n2) => !isGrace(n2))) {
@@ -4524,18 +4565,23 @@ function copy(cut) {
     t.forEach((x) => done.add(x));
     items2.push({ semi: isPerc(n.closest("part")) ? 0 : transAt(n.parentNode), q: t.reduce((a, x) => a + dur(x), 0) / div, div, xml: t.map((x) => group(x).map(str)) });
   }
-  S.clip = items2;
+  S.clip = { items: items2, bars: k ? copyBars(k) : null };
   if (cut) edit(del, "Ausgeschnitten.");
-  else say(S.clip.length + (S.clip.length === 1 ? " Element" : " Elemente") + " kopiert. W\xE4hle die Zielnote und f\xFCge ein.");
+  else say(k ? blockText(k) + " kopiert. Klick auf den ersten Zieltakt und f\xFCge ein." : items2.length + (items2.length === 1 ? " Element" : " Elemente") + " kopiert. W\xE4hle die Zielnote und f\xFCge ein.");
   buttons();
 }
 const fifthsFor = (semi) => normF(semi * 7);
 function paste() {
   if (!S.clip) throw new Error("Es ist noch nichts kopiert.");
+  if (S.clip.bars) try {
+    return pasteAt();
+  } catch (e) {
+    if (!e.length_ || S.clip.bars.rows.length > 1) throw e;
+  }
   let n = S.sel2 ? range()[0] : group(need())[0];
   const start2 = n.getAttribute("id");
   let end = n;
-  S.clip.forEach((c, i) => {
+  S.clip.items.forEach((c, i) => {
     if (i) n = following(n);
     n = solo(n);
     dropSpans(n);
@@ -4574,7 +4620,7 @@ function paste() {
   });
   tidyRests(n);
   S.sel = start2;
-  S.sel2 = S.clip.length > 1 ? end.getAttribute("id") : null;
+  S.sel2 = S.clip.items.length > 1 ? end.getAttribute("id") : null;
 }
 const INS = [
   ["Fl\xF6te", "Fl.", "G2", 74],
@@ -4709,17 +4755,33 @@ const addPart = (I, name, clef) => edit(() => {
   S.sel2 = null;
   S.only = null;
 }, "Stimme \u201E" + name + "\u201C hinzugef\xFCgt. Die erste Pause ist ausgew\xE4hlt.");
-function movePart(d) {
-  const p = need().closest("part"), l = parts(), q = l[l.indexOf(p) + d];
-  if (!q) throw new Error("Die Stimme steht schon ganz " + (d < 0 ? "oben." : "unten."));
-  const a = scorePart(p), b = scorePart(q);
-  if (d < 0) {
-    q.before(p);
-    b.before(a);
-  } else {
-    q.after(p);
-    b.after(a);
+function arrange(order) {
+  const old = parts(), list = S.doc.querySelector("part-list"), gs = groupsOf().map((g) => ({ el: g.el, l: old.slice(g.a, g.b + 1) })), infos = new Map(old.map((p) => [p, scorePart(p)]));
+  if (order.length !== old.length || old.some((p) => !order.includes(p))) throw new Error("Die Reihenfolge ist unvollst\xE4ndig.");
+  if (order[0] !== old[0]) {
+    handOver(old[0], order[0]);
+    dropTopGap(old[0]);
+    dropTopGap(order[0]);
   }
+  kids(list, "part-group").forEach((e) => e.remove());
+  order.forEach((p) => {
+    list.append(infos.get(p));
+    S.doc.documentElement.append(p);
+  });
+  const keep2 = [], lost = [];
+  for (const g of gs) {
+    const at = g.l.map((p) => order.indexOf(p)), a = Math.min(...at), b = Math.max(...at);
+    (b - a === g.l.length - 1 ? keep2 : lost).push({ a, b, el: g.el });
+  }
+  putGroups(keep2);
+  return lost;
+}
+function movePart(d) {
+  const p = need().closest("part"), l = parts(), i = l.indexOf(p);
+  if (!l[i + d]) throw new Error("Die Stimme steht schon ganz " + (d < 0 ? "oben." : "unten."));
+  l.splice(i, 1);
+  l.splice(i + d, 0, p);
+  arrange(l);
 }
 function createScore(o) {
   const keepDoc = S.doc;
@@ -5339,9 +5401,9 @@ function barAt(x, y) {
     if (!l.length || x < l[0].left || x > l[0].right) continue;
     const top = l[0].top, bot = l[l.length - 1].bottom, more = l.length < 5 ? 10 : 0;
     if (y < top - more || y > bot + more) continue;
-    const n = [...st.querySelectorAll("g.note,g.rest,g.mRest")].map((g) => byId(g.id)).find((n2) => n2 && !isGrace(n2));
+    const n = [...st.querySelectorAll("g.note,g.rest,g.mRest,g.multiRest")].map((g) => byId(idAt(g))).find((n2) => n2 && !isGrace(n2));
     if (!n) return null;
-    const r = line(n).filter((q) => q.parentNode === n.parentNode);
+    const i = barNoOf(n), ms = kids(n.closest("part"), "measure").slice(i, i + (S.only && S.rests[i] || 1)), r = line(n).filter((q) => ms.includes(q.parentNode));
     return r.length ? [r[0], r[r.length - 1]] : null;
   }
   return null;
@@ -5349,29 +5411,23 @@ function barAt(x, y) {
 function selectBar(x, y, ext) {
   const b = barAt(x, y);
   if (!b) return false;
-  const a = ext && S.sel && byId(S.sel);
-  if (a && line(a).includes(b[0])) {
+  const a = ext && S.sel && byId(S.sel), i = barNoOf(b[0]), j = barNoOf(b[1]), row = rowAt(staffRows(), b[0]);
+  if (a && !block() && line(a).includes(b[0])) {
     extend(b[line(a).indexOf(b[0]) < line(a).indexOf(group(a)[0]) ? 0 : 1].getAttribute("id"));
     return true;
   }
-  S.sign = null;
-  S.sel = b[0].getAttribute("id");
-  S.sel2 = b[0] === b[1] ? null : b[1].getAttribute("id");
-  S.last = null;
-  mark();
-  buttons();
-  say("Takt " + b[0].parentNode.getAttribute("number") + " in \u201E" + partName(b[0].closest("part")) + "\u201C ausgew\xE4hlt. Mit Umschalt + Klick auf einen anderen Takt erweiterst du die Auswahl.");
+  if (a) spanBlock(i, j, row);
+  else {
+    setBlock(i, j, row, row);
+    tellBlock();
+  }
   return true;
 }
 function selectLine() {
-  const p = S.only ? parts().find((q) => q.getAttribute("id") === S.only) : parts()[0], n = byId(S.sel) || p.querySelector("note"), l = line(group(n)[0]).filter((x) => !isGrace(x));
-  if (!l.length) return;
-  S.sign = S.last = null;
-  S.sel = l[0].getAttribute("id");
-  S.sel2 = l.length > 1 ? l[l.length - 1].getAttribute("id") : null;
-  mark();
-  buttons();
-  say("Alle Noten von \u201E" + partName(n.closest("part")) + "\u201C ausgew\xE4hlt.");
+  const all = staffRows(), n = byId(S.sel), row = n ? Math.max(0, rowAt(all, n)) : 0, last = kids(all[0].p, "measure").length - 1, k = block(), whole2 = k && k.a === 0 && k.b === last && all.length > 1;
+  setBlock(0, last, whole2 ? 0 : row, whole2 ? all.length - 1 : row);
+  tellBlock();
+  if (!whole2 && all.length > 1) say("Notenzeile \u201E" + partName(all[row].p) + "\u201C ausgew\xE4hlt. Noch einmal w\xE4hlt alle Notenzeilen aus.");
 }
 function noteAfter(e) {
   if (e.localName === "note") return e;
@@ -5472,16 +5528,20 @@ function openContext(e) {
     const text = s.g.matches("g.harm,g.reh,g.tempo,g.verse") || s.g.matches("g.dir") && s.name.startsWith("Text");
     l = [...text ? [["\xC4ndern \u2026", () => editSign(s)]] : [], ...isMoved() ? [["Position zur\xFCcksetzen", resetSign]] : [], [s.name + " l\xF6schen", deleteSign]];
   } else {
-    if (id) {
+    const k = block(), hit = id ? byId(id) : ((b2) => b2 && b2[0])(barAt(e.clientX, e.clientY)), row = k && hit ? rowAt(staffRows(), hit) : -1, inside = k && hit && row >= k.from && row <= k.to && barNoOf(hit) >= k.a && barNoOf(hit) <= k.b;
+    if (inside) ;
+    else if (id) {
       const r = S.sel2 ? range().flatMap(group).map((n) => n.getAttribute("id")) : [];
       if (!r.includes(id)) select(id);
     } else if (!selectBar(e.clientX, e.clientY)) return;
-    const rest = !S.sel2 && isRest(byId(S.sel));
+    const now = block(), rest = !S.sel2 && !now && isRest(byId(S.sel));
     l = [
       ["Ausschneiden", () => copy(true)],
       ["Kopieren", () => copy(false)],
-      ...S.clip ? [["Einf\xFCgen", () => edit(paste)]] : [],
-      ...rest ? [] : [[S.sel2 ? "Noten l\xF6schen" : "Note l\xF6schen", E2(del)]],
+      ...S.clip ? [["Einf\xFCgen", () => pasteNow()]] : [],
+      ...S.clip && S.clip.bars ? [["Als neue Takte davor einf\xFCgen", () => pasteNow(true)]] : [],
+      ...now && now.all || staffRows().length < 2 ? [] : [["Takt in allen Notenzeilen ausw\xE4hlen", allRows]],
+      ...rest ? [] : [[now ? now.a === now.b ? "Takt leeren" : "Takte leeren" : S.sel2 ? "Noten l\xF6schen" : "Note l\xF6schen", E2(del)]],
       0,
       ...rest ? [] : [...S.sel2 ? [["Legatobogen", E2(slur)], ["Crescendo", E2(hairpin, "crescendo")], ["Decrescendo", E2(hairpin, "diminuendo")]] : [["Haltebogen", E2(tie)]], ["Staccato", E2(sign, "articulations", "staccato")], ["Akzent", E2(sign, "articulations", "accent")], ["Alle Zeichen entfernen", E2(clearSigns)], 0],
       ["Text \u2026", D.text],
@@ -6050,6 +6110,686 @@ addEventListener("click", (e) => {
 }, true);
 addEventListener("blur", cancelPull);
 $("main").addEventListener("scroll", cancelPull);
+const GAP = { tag: "abstand-", least: 1, most: 120 };
+const kindNow = () => S.only ? "stimme" : "partitur";
+const gapsAt = (e) => [...e.childNodes].filter((c) => c.nodeType === 7 && c.target === PI && c.data.startsWith("abstand ")).map((c) => {
+  const [, no, v, kind] = c.data.split(" ");
+  return { c, no: +no, v: +v / 5, kind };
+}).filter((g) => g.no > 0 && g.v >= 0);
+function gapPlan(d, kind) {
+  const all = {}, at = {}, list = d.querySelector("part-list"), info = new Map((list ? kids(list, "score-part") : []).map((s) => [s.getAttribute("id"), s]));
+  let from = 0, any = false;
+  for (const p of d.querySelectorAll("score-partwise > part")) {
+    const sp = info.get(p.getAttribute("id")), put2 = (o, e) => gapsAt(e).forEach((g) => {
+      if (g.kind === kind) {
+        o[from + g.no] = g.v;
+        any = true;
+      }
+    });
+    if (sp) put2(all, sp);
+    kids(p, "measure").forEach((m, i) => {
+      const o = {};
+      put2(o, m);
+      for (const n in o) (at[i] = at[i] || {})[n] = o[n];
+    });
+    from += staves(p);
+  }
+  return any ? { all, at } : null;
+}
+const barNo = (tag, i) => {
+  const m = /xml:id="mt(\d+)"/.exec(tag);
+  return m ? +m[1] : i + 1;
+};
+function lift(no, i, place, v, unit) {
+  if (v < 1.5) return "";
+  const lines = Math.max(1, Math.ceil((v - 0.965) / 4)), size = Math.round((v - 0.965) / (lines * 0.963 - 0.0745) * 10 * unit);
+  return '<dir xml:id="' + GAP.tag + no + "-" + i + '" staff="' + no + '" place="' + place + '" tstamp="0"><rend fontsize="' + size + 'pt">' + Array(lines).fill(".").join("<lb/>") + "</rend></dir>";
+}
+function placeGaps(tk, mei, g, lines) {
+  var _a;
+  const o = tk.getOptions(), base2 = +o.spacingStaff, unit = +o.unit, add = {}, last = Math.max(...[...mei.matchAll(/<staffDef [^>]*\bn="(\d+)"/g)].map((m) => +m[1])), nos = new Set([...Object.keys(g.all), ...Object.values(g.at).flatMap(Object.keys)].map(Number));
+  let system = OPT.spacingSystem;
+  const put2 = (i2, ...a) => {
+    add[i2] = (add[i2] || "") + lift(a[0], i2, ...a.slice(1), unit);
+  };
+  for (const no of nos) {
+    const usual = (_a = g.all[no]) != null ? _a : no > 1 ? base2 : base2 + OPT.spacingSystem, own = Object.keys(g.at).filter((i2) => g.at[i2][no] != null).map(Number), low = Math.min(usual, ...own.map((i2) => g.at[i2][no]));
+    let space = low;
+    if (no === 1) {
+      system = Math.max(2, Math.floor(low - 12));
+      space = Math.max(0, low - system - 6);
+    }
+    mei = mei.replace(new RegExp('<staffDef (?=[^>]*\\bn="' + no + '")'), '<staffDef spacing="' + Math.round(space * 100) / 100 + 'vu" ');
+    (lines || own.map((i2) => ({ i: i2, page: true }))).forEach((l, k, all) => {
+      const end = lines && k + 1 < all.length ? all[k + 1].i : lines ? 1 / 0 : l.i + 1, m = own.find((i2) => i2 >= l.i && i2 < end), v = m == null ? usual : g.at[m][no];
+      if (v <= low) return;
+      if (no > 1) put2(l.i, no, "above", v);
+      else if (l.page) put2(l.i, 1, "above", v - 9.5);
+      else {
+        const sum = v - system + 1, b = Math.max(6.5, sum / 2);
+        put2(all[k - 1].i, last, "below", b);
+        put2(l.i, 1, "above", sum - b);
+      }
+    });
+  }
+  tk.setOptions({ spacingSystem: system });
+  let i = -1;
+  return mei.replace(/<measure\b[^>]*>|<\/measure>/g, (x) => {
+    if (x[1] !== "/") {
+      i = barNo(x, i);
+      return x;
+    }
+    return (add[i] || "") + x;
+  });
+}
+function lineStarts(tk) {
+  const out = [];
+  let i = -1, fresh2 = false, page2 = false;
+  for (const x of tk.getMEI({ pageNo: 0, scoreBased: false }).match(/<(?:page|system|measure)\b[^>]*>/g) || []) if (x[1] === "p") page2 = true;
+  else if (x[1] === "s") fresh2 = true;
+  else {
+    i = barNo(x, i);
+    if (fresh2) {
+      out.push({ i, page: page2 });
+      fresh2 = page2 = false;
+    }
+  }
+  return out;
+}
+const withoutLifts = (svg) => svg.includes('id="' + GAP.tag) ? svg.replace(new RegExp('<g [^>]*\\bid="' + GAP.tag + '[^"]*"[^>]*>[\\s\\S]*?</g>', "g"), "") : svg;
+function staffUnder(x, y) {
+  const e = document.elementFromPoint(x, y), pg = e && e.closest && e.closest(".page");
+  if (!pg) return null;
+  for (const gm of pg.querySelectorAll("g.measure")) {
+    const l = [...gm.querySelectorAll("g.staff")];
+    for (let no = 0; no < l.length; no++) {
+      const q = staffLines(l[no]);
+      if (!q) continue;
+      if (x < q.left || x > q.right) break;
+      const more = q.bottom - q.top < 8 ? 10 : 0;
+      if (y >= q.top - more && y <= q.bottom + more) return { no, gm, sys: gm.closest("g.system"), line: q };
+    }
+  }
+  return null;
+}
+const rowOf = (sys, no) => {
+  const g = sys.querySelector("g.measure"), l = g ? g.querySelectorAll("g.staff") : [], st = l[no < 0 ? l.length + no : no];
+  return st ? staffLines(st) : null;
+};
+function gapNow(sys, no) {
+  const own = rowOf(sys, no);
+  if (!own) return null;
+  const all = [...sys.closest(".page").querySelectorAll("g.system")], prev = no ? rowOf(sys, no - 1) : all[all.indexOf(sys) - 1] && rowOf(all[all.indexOf(sys) - 1], -1), u = (own.gap || 1) / 2;
+  return { own, u, top: !prev, v: (own.top - (prev ? prev.bottom : sys.closest(".page").getBoundingClientRect().top)) / u };
+}
+function barsOf(sys) {
+  const l = [...sys.querySelectorAll("g.measure")].map(shownMeasure).filter((i) => i >= 0), b = Math.max(...l);
+  return [Math.min(...l), S.only && S.rests[b] ? b + S.rests[b] - 1 : b];
+}
+function ownStaff(no) {
+  const x = shownStaff(no + 1), id = x && x[0].getAttribute("id"), p = x && parts().find((p2) => p2.getAttribute("id") === id);
+  return p ? [p, x[1]] : null;
+}
+const storedGap = (p, st, a, b) => {
+  const pick = (e) => e && gapsAt(e).find((g2) => g2.no === st && g2.kind === kindNow());
+  for (const m of kids(p, "measure").slice(a, b + 1)) {
+    const g2 = pick(m);
+    if (g2) return g2.v;
+  }
+  const g = pick(scorePart(p));
+  return g ? g.v : null;
+};
+const midBar = ([a, b]) => a + b >> 1;
+function setGap(p, st, bars, v) {
+  const kind = kindNow(), strip = (e) => gapsAt(e).forEach((g) => g.no === st && g.kind === kind && g.c.remove()), ms = kids(p, "measure"), at = bars ? ms[midBar(bars)] : scorePart(p);
+  (bars ? ms.slice(bars[0], bars[1] + 1) : [at, ...ms]).forEach(strip);
+  if (v != null) at.insertBefore(S.doc.createProcessingInstruction(PI, "abstand " + st + " " + Math.round(Math.max(GAP.least, Math.min(GAP.most, v)) * 5) + " " + kind), at.firstChild);
+}
+const gapKey = () => {
+  const g = gapPlan(S.doc, kindNow());
+  return g ? [JSON.stringify(g).replace(/["{}]/g, "")] : [];
+};
+const holders = (p) => [scorePart(p), ...kids(p, "measure")].filter(Boolean);
+function gapsForPart(d) {
+  d.querySelectorAll("score-part,measure").forEach((e) => gapsAt(e).forEach((g) => {
+    if (g.kind === "partitur") g.c.remove();
+    else g.c.data = g.c.data.replace("stimme", "partitur");
+  }));
+}
+const dropTopGap = (p) => holders(p).forEach((e) => gapsAt(e).forEach((g) => g.no === 1 && g.kind === "partitur" && g.c.remove()));
+const cutGaps = (p, s) => holders(p).forEach((e) => gapsAt(e).forEach((g) => {
+  if (g.no === s) g.c.remove();
+  else if (g.no > s) g.c.data = ["abstand", g.no - 1, ...g.c.data.split(" ").slice(2)].join(" ");
+}));
+const usualGap = (no) => {
+  const s = satzOf(S.only);
+  return (s ? s.gap : 12) + (no ? 0 : OPT.spacingSystem);
+};
+function stretched(sys) {
+  var _a;
+  if (!satzOf(S.only)) return 0;
+  const [a, b] = barsOf(sys), n = sys.querySelector("g.measure").querySelectorAll("g.staff").length, l = [];
+  for (let no = 1; no < n; no++) {
+    const o = ownStaff(no), g = gapNow(sys, no);
+    if (o && g) l.push(g.v - ((_a = storedGap(o[0], o[1], a, b)) != null ? _a : usualGap(no)));
+  }
+  return l.length ? Math.max(0, Math.min(...l)) : 0;
+}
+let shove = null;
+function endShove() {
+  const v = $("staffghost");
+  if (v) v.remove();
+  document.body.classList.remove("pull");
+  shove = null;
+}
+function drawShove(y) {
+  let v = $("staffghost");
+  const l = shove.now.own;
+  if (!v) {
+    v = h("div", { id: "staffghost" }, ...[0, 1, 2, 3, 4].map(() => h("i")));
+    document.body.append(v);
+  }
+  const least = shove.now.top || !shove.no ? -1e9 : -(shove.now.v - GAP.least) * shove.now.u, d = shove.d = Math.max(least, y - shove.y), box = shove.sys.getBoundingClientRect();
+  Object.assign(v.style, { left: box.left + "px", width: box.width + "px", top: l.top + d + "px", height: Math.max(2, l.bottom - l.top) + "px" });
+}
+let everyHint = () => "F\xFCr alle Zeilen: beim Ziehen " + (mac ? "\u2325" : "Alt") + " gedr\xFCckt halten oder Men\xFC \u201EStimmen\u201C. ";
+function dropShove(every) {
+  const { sys, no, now, d } = shove, own = ownStaff(no), bars = barsOf(sys), u = now.u, plus = stretched(sys);
+  endShove();
+  if (!own || Math.abs(d) < 2) return;
+  const [p, st] = own, was = storedGap(p, st, ...bars), from = now.top ? was != null ? was : usualGap(no) : now.v - plus, want = from + d / u, goal = now.v + d / u, name = partName(p), slow = S.laid && S.laid.ms >= S.slow;
+  if (!edit(() => setGap(p, st, every ? null : bars, want))) return;
+  const look = () => {
+    const n = kids(p, "measure")[midBar(bars)].querySelector("note"), pg = n && $("pages").children[pageOf(n.getAttribute("id")) - 1];
+    if (!pg) return null;
+    fill(pg);
+    const g = elOf(n.getAttribute("id")), s = g && g.closest("g.system"), x = s && gapNow(s, no);
+    return x && x.top === now.top ? x.v - goal : null;
+  };
+  let off = slow && every ? null : look();
+  if (off != null && Math.abs(off) > 0.6 && want - off >= GAP.least && (off < 0 || want > usualGap(no) - 6)) {
+    if (edit(() => setGap(p, st, every ? null : bars, want - off))) {
+      const b = S.undo.pop(), a = S.undo[S.undo.length - 1];
+      a.log = a.log.concat(b.log);
+      journal.last = a;
+    }
+    off = look();
+  }
+  const what = no || S.only && staves(p) > 1 && st > 1 ? "Abstand \xFCber \u201E" + name + "\u201C" : "Abstand zur Zeile dar\xFCber";
+  say((off != null && off > 1.2 ? "N\xE4her geht es hier nicht, sonst stie\xDFen Noten oder Zeichen aneinander. " : what + " ge\xE4ndert, " + (every ? "in allen Zeilen. " : "nur in dieser Zeile. ")) + (every ? "" : everyHint()) + shrunk() + "Zur\xFCck mit " + (mac ? "\u2318 Z" : "Strg + Z") + ".");
+}
+$("pages").addEventListener("mousedown", (e) => {
+  shove = null;
+  if (e.button || e.shiftKey || e.ctrlKey || e.metaKey || S.input || !S.doc || pull || S.play || signUnder(e.clientX, e.clientY, 6) || e.target.closest(NOTE_G)) return;
+  const s = staffUnder(e.clientX, e.clientY);
+  if (s) shove = { ...s, x: e.clientX, y: e.clientY };
+});
+addEventListener("mousemove", (e) => {
+  if (!shove) return;
+  if (!(e.buttons & 1) || !shove.sys.isConnected) {
+    endShove();
+    return;
+  }
+  if (!shove.on) {
+    const dx = Math.abs(e.clientX - shove.x), dy = Math.abs(e.clientY - shove.y);
+    if (dx > 12 && dx > dy) {
+      shove = null;
+      return;
+    }
+    if (dy < 6) return;
+    shove.now = gapNow(shove.sys, shove.no);
+    const o = ownStaff(shove.no);
+    if (!shove.now || !o) {
+      shove = null;
+      return;
+    }
+    shove.on = true;
+    document.body.classList.add("pull");
+    say("Notenzeile \u201E" + partName(o[0]) + "\u201C verschieben, alles darunter r\xFCckt mit." + (document.body.classList.contains("touch") ? "" : " Abbrechen mit Esc."));
+  }
+  e.preventDefault();
+  drawShove(e.clientY);
+});
+addEventListener("mouseup", (e) => {
+  if (!shove) return;
+  if (!shove.on) {
+    shove = null;
+    return;
+  }
+  guard(() => dropShove(e.altKey))();
+  endShove();
+  pulled = Date.now();
+});
+addEventListener("blur", endShove);
+$("main").addEventListener("scroll", endShove);
+function gapTarget() {
+  const n = need(), p = n.closest("part"), st = +staff(n);
+  let no = st - 1;
+  if (!S.only) for (const q of parts()) {
+    if (q === p) break;
+    no += staves(q);
+  }
+  const pg = $("pages").children[pageOf(n.getAttribute("id")) - 1];
+  if (pg) fill(pg);
+  const g = elOf(n.getAttribute("id")), sys = g && g.closest("g.system");
+  if (!sys) throw new Error("Diese Notenzeile ist gerade nicht zu sehen.");
+  return { p, st, no, sys, bars: barsOf(sys) };
+}
+function gapDialog() {
+  const t = gapTarget(), g = gapNow(t.sys, t.no), old = storedGap(t.p, t.st, ...t.bars), v = old != null ? old : g.top ? usualGap(t.no) : g.v - stretched(t.sys);
+  dialog(
+    t.no ? "Abstand \xFCber \u201E" + partName(t.p) + "\u201C" : "Abstand zur Zeile dar\xFCber",
+    [
+      { name: "v", label: "Abstand in Linienabst\xE4nden (\xFCblich sind " + zahl(usualGap(t.no) / 2) + ")", type: "number", step: 0.5, min: GAP.least / 2, max: GAP.most / 2, value: Math.round(v * 5) / 10 },
+      { name: "w", label: "Gilt f\xFCr", type: "select", options: [["zeile", "diese Zeile"], ["alle", "alle Zeilen"]] },
+      h("p", null, "Notenzeilen lassen sich auch direkt nach oben oder unten ziehen.")
+    ],
+    "\xDCbernehmen",
+    (x) => {
+      const n = 2 * num(x.v, GAP.least / 2, GAP.most / 2, "Der Abstand");
+      return edit(() => setGap(t.p, t.st, x.w === "alle" ? null : t.bars, n));
+    },
+    [["Automatisch", () => edit(() => {
+      setGap(t.p, t.st, t.bars, null);
+      if (storedGap(t.p, t.st, ...t.bars) != null) setGap(t.p, t.st, null, null);
+    }, "Der Abstand richtet sich wieder nach den Noten.")]]
+  );
+}
+function resetGaps() {
+  const kind = kindNow(), l = parts().filter((p) => !S.only || p.getAttribute("id") === S.only).flatMap((p) => [scorePart(p), ...kids(p, "measure")]).flatMap(gapsAt).filter((g) => g.kind === kind);
+  if (!l.length) throw new Error("Hier sind keine Abst\xE4nde von Hand ge\xE4ndert.");
+  l.forEach((g) => g.c.remove());
+}
+const staffRows = () => (S.only ? parts().filter((p) => p.getAttribute("id") === S.only) : parts()).flatMap((p) => Array.from({ length: staves(p) }, (_, i) => ({ p, st: i + 1 + "" })));
+const rowAt = (rows, n) => rows.findIndex((r) => r.p === n.closest("part") && r.st === staff(n));
+const barNoOf = (n) => kids(n.closest("part"), "measure").indexOf(n.closest("measure"));
+const rowNotes = (m, st) => kids(m, "note").filter((n) => staff(n) === st);
+function block() {
+  const k = S.block;
+  if (!k || !S.doc || S.sign || S.input || k.sel !== S.sel || k.sel2 !== S.sel2 || k.only !== S.only) return null;
+  const n = byId(k.sel), e = k.sel2 ? byId(k.sel2) : n;
+  if (!n || !e) return null;
+  const all = staffRows(), from = rowAt(all, n), to = all.findIndex((r) => r.p.getAttribute("id") === k.pid && r.st === k.st);
+  if (from < 0 || to < from) return null;
+  return { a: barNoOf(n), b: barNoOf(e), from, to, rows: all.slice(from, to + 1), from0: k.from0, all: to - from + 1 === all.length };
+}
+function setBlock(a, b, from, to, from0) {
+  const all = staffRows(), r = all[from], ms = kids(r.p, "measure"), first = rowNotes(ms[a], r.st).find((n) => !isGrace(n)), last = first && rowNotes(ms[b], r.st).filter((n) => !isChord(n) && !isGrace(n) && voice(n) === voice(first)).pop() || rowNotes(ms[b], r.st).find((n) => !isGrace(n));
+  if (!first || !last) throw new Error("In diesem Takt fehlt die Notenzeile \u201E" + partName(r.p) + "\u201C.");
+  S.sign = S.last = null;
+  S.sel = first.getAttribute("id");
+  S.sel2 = last === first ? null : last.getAttribute("id");
+  S.block = { sel: S.sel, sel2: S.sel2, only: S.only, pid: all[to].p.getAttribute("id"), st: all[to].st, from0: from0 || [a, b, from] };
+}
+function blockText(k) {
+  const m = kids(k.rows[0].p, "measure"), x = m[k.a].getAttribute("number"), y = m[k.b].getAttribute("number");
+  return (k.a === k.b ? "Takt " + x : "Takte " + x + " bis " + y) + (k.rows.length > 1 ? " in " + (k.all ? "allen" : k.rows.length) + " Notenzeilen" : " in \u201E" + partName(k.rows[0].p) + "\u201C");
+}
+let blockHint = (k) => k.a === k.b && k.rows.length === 1 ? "Mit Umschalt + Klick auf einen anderen Takt erweiterst du die Auswahl, auch \xFCber mehrere Notenzeilen." : "Kopieren mit " + (mac ? "\u2318 C" : "Strg + C") + ", dann den ersten Zieltakt anklicken und mit " + (mac ? "\u2318 V" : "Strg + V") + " einf\xFCgen.";
+function tellBlock() {
+  const k = block();
+  mark();
+  buttons();
+  if (k) say(blockText(k) + " ausgew\xE4hlt. " + blockHint(k));
+}
+function spanBlock(i, j, row) {
+  const k = block(), n = byId(S.sel), f = k ? k.from0 : [barNoOf(n), barNoOf(n), rowAt(staffRows(), n)];
+  setBlock(Math.min(f[0], i), Math.max(f[1], j), Math.min(f[2], row), Math.max(f[2], row), f);
+  tellBlock();
+}
+function allRows() {
+  const k = block(), r = k ? null : selMeasures(), a = k ? k.a : barNoOf(r[0]), b = k ? k.b : barNoOf(r[r.length - 1]);
+  setBlock(a, b, 0, staffRows().length - 1);
+  tellBlock();
+}
+function eachLine(fn, every) {
+  const k = block(), keep2 = [S.sel, S.sel2, S.block], lines = [];
+  let bad = null, done = 0, log = changes();
+  for (const r of k.rows) {
+    const ns = kids(r.p, "measure").slice(k.a, k.b + 1).flatMap((m) => rowNotes(m, r.st)).filter((n) => !isChord(n) && !isGrace(n) && n.getAttribute("print-object") !== "no"), vs = [...new Set(ns.map(voice))].sort((a, b) => a - b);
+    for (const v of every ? vs : vs.slice(0, 1)) {
+      const l = ns.filter((n) => voice(n) === v);
+      lines.push([l[0], l[l.length - 1]]);
+    }
+  }
+  for (const [x, y] of lines) {
+    S.block = null;
+    S.sel = x.getAttribute("id");
+    S.sel2 = x === y ? null : y.getAttribute("id");
+    try {
+      fn();
+      done++;
+      log = log.concat(changes());
+    } catch (e) {
+      if (e.constructor !== Error) throw e;
+      revert(changes());
+      changes();
+      bad = bad || e;
+    }
+  }
+  journal.open = log;
+  [S.sel, S.sel2, S.block] = keep2;
+  if (!done) throw bad;
+}
+const SPANS = ["slur", "wedge", "octave-shift", "pedal", "dashes", "bracket", "glissando", "slide", "wavy-line"];
+const numOf = (e) => e.getAttribute("number") || "1", spanKind = (e) => {
+  const t = e.getAttribute("type");
+  return t === "stop" ? "stop" : ["continue", "change"].includes(t) ? "mid" : "start";
+};
+function dropPiece(e) {
+  const n = e.closest("note");
+  if (n) {
+    e.remove();
+    clean(n);
+    return;
+  }
+  const t = e.closest("direction-type"), d = e.closest("direction");
+  e.remove();
+  if (t && !t.children.length) t.remove();
+  if (d && !kid(d, "direction-type")) d.remove();
+}
+function dropDir(d) {
+  for (const tag of SPANS) for (const e of [...d.querySelectorAll("direction-type > " + tag)]) {
+    if (spanKind(e) === "mid") continue;
+    const all = [...d.closest("part").querySelectorAll(tag)].filter((x) => numOf(x) === numOf(e) && spanKind(x) !== "mid"), stop2 = spanKind(e) === "stop", home = (x) => txt(x.closest("direction,note"), "staff") || "1";
+    const mate = (l) => {
+      const o2 = l[l.indexOf(e) + (stop2 ? -1 : 1)];
+      return o2 && spanKind(o2) === "stop" !== stop2 ? o2 : null;
+    }, o = mate(all.filter((x) => home(x) === home(e))) || mate(all);
+    if (o && !d.contains(o)) dropPiece(o);
+  }
+  d.remove();
+}
+function pairUp(els) {
+  const open = /* @__PURE__ */ new Map(), lose = [];
+  for (const x of els) {
+    for (const tag of SPANS) for (const e of x.querySelectorAll(tag)) {
+      const k2 = tag + numOf(e), t = spanKind(e);
+      if (t === "start") {
+        if (open.has(k2)) lose.push(open.get(k2));
+        open.set(k2, e);
+      } else if (!open.has(k2)) lose.push(e);
+      else if (t === "stop") open.delete(k2);
+    }
+    if (x.localName !== "note" || !kid(x, "pitch")) continue;
+    const k = "tie" + voice(x) + " " + midi(kid(x, "pitch")), ends2 = (t) => [...kids(x, "tie"), ...x.querySelectorAll("tied")].filter((e) => e.getAttribute("type") === t);
+    if (ends2("stop").length && !open.delete(k)) lose.push(...ends2("stop"));
+    if (ends2("start").length) {
+      lose.push(...[].concat(open.get(k) || []));
+      open.set(k, ends2("start"));
+    }
+  }
+  open.forEach((e) => lose.push(...[].concat(e)));
+  lose.forEach((e) => {
+    if (e.localName === "tie") e.remove();
+    else if (e.parentNode) dropPiece(e);
+  });
+}
+const DIRS = ["direction", "harmony", "figured-bass"];
+function rowBar(m, st, vs) {
+  const out = [];
+  let t = 0, last = 0, taken = null;
+  for (const c of m.children) {
+    if (c.localName === "backup") t -= +txt(c, "duration");
+    else if (c.localName === "forward") t += +txt(c, "duration");
+    else if (c.localName === "note") {
+      const ch = isChord(c), o = ch ? last : t;
+      if (!ch) {
+        last = t;
+        t += dur(c);
+        taken = null;
+      }
+      if (staff(c) !== st) continue;
+      const el = c.cloneNode(true);
+      if (ch && taken !== o) drop(el, "chord", "beam");
+      taken = o;
+      out.push({ o, el, v: Math.max(0, vs.indexOf(voice(c))), d: kid(el, "chord") ? 0 : dur(c) });
+    } else if (DIRS.includes(c.localName) && (txt(c, "staff") || "1") === st && !isGlobal(c)) out.push({ o: t, el: c.cloneNode(true), v: -1, d: 0 });
+  }
+  return out;
+}
+function copyBars(k) {
+  const lens = [], rows = k.rows.map((r) => {
+    const vs = voices(r.p, r.st), perc = isPerc(r.p), bars = kids(r.p, "measure").slice(k.a, k.b + 1).map((m, i) => {
+      const c = context(m), l = rowBar(m, r.st, vs);
+      lens[i] = Math.max(lens[i] || 0, ...l.map((x) => (x.o + x.d) / c.div));
+      return { div: c.div, fifths: c.fifths, semi: perc ? 0 : transAt(m), l };
+    });
+    pairUp(bars.flatMap((b) => b.l.map((x) => x.el)));
+    bars.forEach((b) => {
+      b.l = b.l.filter((x) => x.el.localName !== "direction" || kid(x.el, "direction-type"));
+    });
+    return { pid: r.p.getAttribute("id"), doc: S.docId, perc, bars };
+  });
+  return { lens, rows, all: k.all };
+}
+function emptyRow(m, st) {
+  kids(m, "note").forEach((n) => {
+    if (staff(n) === st) {
+      untie(n);
+      dropSpans(n);
+    }
+  });
+  [...m.children].forEach((c) => {
+    if (c.isConnected && DIRS.includes(c.localName) && (txt(c, "staff") || "1") === st && !isGlobal(c)) dropDir(c);
+  });
+  const spot = mk("forward");
+  spot.append(mk("duration", 0));
+  let t = 0, at = null;
+  for (const c of [...m.children]) {
+    if (c.localName === "backup") t -= +txt(c, "duration");
+    else if (c.localName === "forward") t += +txt(c, "duration");
+    else if (c.localName === "note") {
+      const own = staff(c) === st, d = isChord(c) ? 0 : dur(c);
+      if (own) {
+        if (at === null) {
+          c.before(spot);
+          at = t;
+        }
+        if (!isChord(c)) {
+          const other = group(c).slice(1).find((x) => staff(x) !== st);
+          if (other) drop(other, "chord");
+          else if (d) {
+            const f = mk("forward");
+            f.append(mk("duration", d));
+            c.before(f);
+          }
+        }
+        c.remove();
+      }
+      t += d;
+    }
+  }
+  if (at === null) {
+    const right = kids(m, "barline").find((b) => b.getAttribute("location") !== "left");
+    if (right) right.before(spot);
+    else m.append(spot);
+    at = t;
+  }
+  return { spot, at };
+}
+function fillRow(m, { spot, at }, lines) {
+  const out = [], jump2 = (d) => {
+    if (d) {
+      const e = mk(d > 0 ? "forward" : "backup");
+      e.append(mk("duration", Math.abs(d)));
+      out.push(e);
+    }
+  };
+  let cur = at;
+  for (const l of lines) {
+    jump2(-cur);
+    cur = 0;
+    for (const x of l) {
+      jump2(x.o - cur);
+      cur = x.o;
+      out.push(x.el);
+      cur += x.d;
+    }
+  }
+  jump2(at - cur);
+  spot.replaceWith(...out);
+  mergeJumps(m);
+}
+function weave(list) {
+  const vs = [...new Set(list.filter((x) => x.v >= 0).map((x) => x.v))].sort((a, b) => a - b), lines = vs.map((v) => list.filter((x) => x.v === v));
+  for (const x of list.filter((x2) => x2.v < 0)) {
+    const l = lines.find((l2) => l2.some((y) => y.v >= 0 && (y.o === x.o || y.o + y.d === x.o))) || lines[0];
+    if (!l.some((y) => y.v >= 0 && (y.o === x.o || y.o + y.d === x.o))) {
+      const o = Math.max(0, ...l.filter((y) => y.v >= 0 && y.o < x.o).map((y) => y.o));
+      let f = kid(x.el, "offset");
+      if (!f) {
+        f = mk("offset", 0);
+        const e = kids(x.el, "direction-type").pop() || kids(x.el, "degree").pop() || kid(x.el, "bass") || kid(x.el, "kind");
+        if (e) e.after(f);
+        else continue;
+      }
+      f.textContent = +f.textContent + x.o - o;
+      x.o = o;
+    }
+    l.push(x);
+  }
+  const rank = (x) => x.v >= 0 ? 2 : [...x.el.querySelectorAll("direction-type > *")].some((e) => e.getAttribute("type") === "stop") ? 0 : 1;
+  return lines.map((l) => l.map((x, i) => [x, i]).sort(([a, i], [b, j]) => a.o - b.o || rank(a) - rank(b) || i - j).map((x) => x[0]));
+}
+function emptyBar(p, st, v, len) {
+  const n = mk("note"), r = mk("rest");
+  n.setAttribute("id", newId());
+  r.setAttribute("measure", "yes");
+  n.append(r, mk("duration", len), mk("voice", v));
+  if (staves(p) > 1) n.append(mk("staff", st));
+  return [{ o: 0, el: n, v: 0, d: len }];
+}
+function freshNumbers(p, a, b, els) {
+  for (const tag of SPANS) {
+    const mine = els.flatMap((x) => [...x.querySelectorAll(tag)]);
+    if (!mine.length) continue;
+    const used = /* @__PURE__ */ new Set(), open = /* @__PURE__ */ new Set();
+    kids(p, "measure").slice(0, b + 1).forEach((m, i) => m.querySelectorAll(tag).forEach((e) => {
+      if (i >= a) used.add(numOf(e));
+      if (spanKind(e) === "start") open.add(numOf(e));
+      else if (spanKind(e) === "stop" && i < a) open.delete(numOf(e));
+    }));
+    const to = /* @__PURE__ */ new Map();
+    let k = 0;
+    for (const e of mine) {
+      const o = numOf(e);
+      if (!to.has(o)) {
+        do
+          k++;
+        while (used.has("" + k) || open.has("" + k));
+        to.set(o, "" + k);
+      }
+      if (e.hasAttribute("number") || to.get(o) !== "1") e.setAttribute("number", to.get(o));
+    }
+  }
+}
+function pasteBars(clip, a, from) {
+  const all = staffRows(), n = clip.lens.length;
+  let fresh2 = 0;
+  if (clip.rows.length > all.length - from) throw new Error("Kopiert sind " + plural(clip.rows.length, "Notenzeile", "Notenzeilen") + ", ab hier abw\xE4rts gibt es nur " + (all.length - from) + ". Klick weiter oben auf den Zieltakt.");
+  while (kids(all[0].p, "measure").length < a + n) {
+    appendMeasure();
+    fresh2++;
+  }
+  const rows = clip.rows.map((r, i) => ({ ...r, bars: r.bars.slice(), ...all[from + i], ms: kids(all[from + i].p, "measure").slice(a, a + n) }));
+  rows.forEach((r) => {
+    const perc = isPerc(r.p);
+    if (r.perc !== perc && r.bars.some((b) => b.l.some((x) => x.v >= 0 && !isRest(x.el)))) throw new Error(perc ? "In die Schlagzeugzeile \u201E" + partName(r.p) + "\u201C passen nur Schlagzeugnoten." : "Schlagzeugnoten passen nur in eine Schlagzeugzeile, nicht zu \u201E" + partName(r.p) + "\u201C.");
+  });
+  rows[0].ms.forEach((m, i) => {
+    const c = context(m), nom = c.beats * 4 / c.type, all2 = col(m).map((x) => extent(x) / context(x).div), have = Math.max(0, ...all2), want = clip.lens[i], same = (x) => Math.abs(x - want) < 1e-6;
+    if (!same(have) && !(same(nom) && Math.min(...all2) !== have)) {
+      const e = new Error("Takt " + m.getAttribute("number") + " ist " + zahl(have) + " Viertel lang, der kopierte Takt " + zahl(want) + ". Ganze Takte passen nur in gleich lange Takte.");
+      e.length_ = true;
+      throw e;
+    }
+  });
+  for (const r of rows) {
+    const vs = voices(r.p, r.st), many = staves(r.p) > 1, same = r.pid === r.p.getAttribute("id") && r.doc === S.docId, spots = r.ms.map((m) => emptyRow(m, r.st)), put2 = [];
+    r.ms.forEach((m, i) => {
+      const b = r.bars[i], c = context(m), ds = b.semi - (r.perc ? 0 : transAt(m)), df = fifthsFor(ds), k = c.div / b.div, other = ds || b.fifths !== c.fifths;
+      let l = b.l.map((x) => ({ ...x, o: Math.round(x.o * k), d: Math.round(x.d * k), el: S.doc.importNode(x.el, true) }));
+      if (!l.some((x) => x.v >= 0)) l = [...emptyBar(r.p, r.st, vs[0], Math.round(clip.lens[i] * c.div)), ...l];
+      for (const x of l) {
+        const e = x.el;
+        e.querySelectorAll("[id]").forEach((q) => q.localName !== "instrument" && q.removeAttribute("id"));
+        e.removeAttribute("id");
+        const f = kid(e, "offset");
+        if (f) f.textContent = Math.round(+f.textContent * k);
+        if (x.v < 0) {
+          const s = kid(e, "staff");
+          if (!many) {
+            if (s) s.remove();
+          } else if (s) s.textContent = r.st;
+          else e.append(mk("staff", r.st));
+          const w = kid(e, "voice");
+          if (w) w.remove();
+          if (ds && e.localName === "harmony") moveChord(e, df);
+          continue;
+        }
+        e.setAttribute("id", newId());
+        const u = kid(e, "duration");
+        if (u) u.textContent = Math.round(+u.textContent * k);
+        set(e, "voice", vs[x.v] || vs[0]);
+        if (many) set(e, "staff", r.st);
+        else drop(e, "staff");
+        if (same) continue;
+        if (kid(e, "unpitched")) {
+          const d = DRUMS.find((q) => q[2] === txt(kid(e, "unpitched"), "display-step") && q[3] === +txt(kid(e, "unpitched"), "display-octave") && q[4] === (txt(e, "notehead") || "")) || DRUMS[7];
+          put2.push([e, d]);
+        } else drop(e, "instrument");
+        if (kid(e, "pitch")) {
+          if (ds) writePitch(e, moved(pit(e), ds, df));
+          drop(e, "stem");
+          if (other) e.setAttribute("data-e", "1");
+        }
+      }
+      r.bars[i] = { l };
+    });
+    freshNumbers(r.p, a, a + n - 1, r.bars.flatMap((b) => b.l.map((x) => x.el)));
+    r.ms.forEach((m, i) => fillRow(m, spots[i], weave(r.bars[i].l)));
+    put2.forEach(([e, d]) => setDrum(e, d));
+    const next = r.ms[n - 1].nextElementSibling;
+    [...r.ms, ...next ? [next] : []].forEach((m) => {
+      const broken = new Set(rowNotes(m, r.st).filter((x) => !kid(x, "beam") && !isRest(x) && !isChord(x)).map(voice));
+      if (m !== next) broken.forEach((v) => {
+        const l = rowNotes(m, r.st).filter((x) => voice(x) === v && !isRest(x));
+        if (!l.some((x) => kid(x, "beam"))) beam(m, v);
+      });
+      accidentals(m);
+    });
+  }
+  setBlock(a, a + n - 1, from, from + rows.length - 1);
+  return plural(n, "Takt", "Takte") + (rows.length > 1 ? " in " + rows.length + " Notenzeilen" : "") + " eingef\xFCgt" + (fresh2 ? ", am Ende " + (fresh2 === 1 ? "kam ein Takt" : "kamen " + fresh2 + " Takte") + " dazu" : "") + ".";
+}
+function pasteAt(fresh2) {
+  const c = S.clip && S.clip.bars;
+  if (!c) throw new Error(S.clip ? "Daf\xFCr m\xFCssen ganze Takte kopiert sein: auf eine freie Stelle im Takt klicken und kopieren." : "Es ist noch nichts kopiert.");
+  const n = S.sel2 ? range()[0] : group(need())[0], all = staffRows(), a = barNoOf(n), from = c.rows.length === all.length ? 0 : rowAt(all, n);
+  if (fresh2) for (let i = 0; i < c.lens.length; i++) newMeasure(kids(n.closest("part"), "measure")[a + i], true);
+  return pasteBars(c, a, from);
+}
+function clearBlock() {
+  const k = block();
+  for (const r of k.rows) {
+    const vs = voices(r.p, r.st), ms = kids(r.p, "measure").slice(k.a, k.b + 1);
+    for (const m of ms) {
+      const c = context(m), len = extent(m) || c.beats * 4 / c.type * c.div;
+      fillRow(m, emptyRow(m, r.st), [emptyBar(r.p, r.st, vs[0], len)]);
+      accidentals(m);
+    }
+    const x = ms[ms.length - 1].nextElementSibling;
+    if (x) accidentals(x);
+  }
+  setBlock(k.a, k.b, k.from, k.to, k.from0);
+}
+function pasteNow(fresh2) {
+  let t = "";
+  if (edit(() => {
+    t = fresh2 ? pasteAt(true) : paste();
+  }) && t) say(t);
+}
 const desktop = window.desktopBridge || null;
 async function deliver(name, data, type) {
   if (!desktop) {
@@ -6347,12 +7087,12 @@ function photoTools() {
     const M = homography(q, W, H);
     g = flatten(g, w, h2);
     const flat = warp(g, w, h2, M, W, H), a = skew(flat, W, H), gap = lineGap2(flat, W, H);
-    const z = Math.min(gap && gap < GAP ? Math.min(2.5, GAP / gap) : 1, Math.sqrt(PIXELS / (W * H))), X = Math.round(W * z), Y = Math.round(H * z);
+    const z = Math.min(gap && gap < GAP2 ? Math.min(2.5, GAP2 / gap) : 1, Math.sqrt(PIXELS / (W * H))), X = Math.round(W * z), Y = Math.round(H * z);
     const t = a * Math.PI / 180, c = Math.cos(t) / z, s = Math.sin(t) / z, R = [c, -s, W / 2 - c * X / 2 + s * Y / 2, s, c, H / 2 - s * X / 2 - c * Y / 2, 0, 0, 1], N = [...M, 1], K = [];
     for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) K.push(N[3 * i] * R[j] + N[3 * i + 1] * R[3 + j] + N[3 * i + 2] * R[6 + j]);
     return { g: sharpen(warp(g, w, h2, K.map((v) => v / K[8]).slice(0, 8), X, Y), X, Y, RADIUS, SHARP), w: X, h: Y, sheet: q[0][0] !== 0, skew: a, gap: gap * z };
   }
-  const GAP = 20, PIXELS = 195e5, RADIUS = 2, SHARP = 3;
+  const GAP2 = 20, PIXELS = 195e5, RADIUS = 2, SHARP = 3;
   return { sharpen, luma, shrink, findSheet, homography, warp, flatten, skew, lineGap: lineGap2, prepare };
 }
 let photoWorker = null;
@@ -8973,6 +9713,63 @@ const D = {
     } }, "Entfernen"))));
     dialog("Klammern um Instrumentengruppen", [ul, [{ name: "a", label: "Von", type: "select", options: opt, value: k }, { name: "b", label: "Bis", type: "select", options: opt, value: Math.min(P.length - 1, k + 1) }], { name: "s", label: "Art", type: "select", options: Object.entries(SYM) }, { name: "d", label: "Taktstriche innerhalb der Gruppe durchziehen", type: "checkbox", on: true }], "Klammer setzen", (v) => edit(() => addGroup(+v.a, +v.b, v.s, v.d), "Klammer gesetzt."), [["Automatisch: Holz, Blech, Schlagzeug, Streicher", () => edit(autoGroups, "Klammern nach Instrumentenfamilien gesetzt.")]]);
   },
+  /* Reihenfolge der Instrumente: Zeilen ziehen oder mit den Pfeilen versetzen */
+  order() {
+    const P = parts(), sel = byId(S.sel), own = sel && sel.closest("part"), ul = h("ul", { id: "order" }), row = /* @__PURE__ */ new Map();
+    const pfeile = () => {
+      const l = [...ul.children];
+      l.forEach((li, i) => {
+        li.querySelector('[data-d="-1"]').disabled = !i;
+        li.querySelector('[data-d="1"]').disabled = i === l.length - 1;
+      });
+    };
+    for (const p of P) {
+      const step2 = (d, t) => h("button", { type: "button", "data-d": d, title: t, "aria-label": partName(p) + " " + t, onclick: (e) => {
+        const o = d < 0 ? li.previousElementSibling : li.nextElementSibling;
+        if (o) d < 0 ? o.before(li) : o.after(li);
+        pfeile();
+        li.scrollIntoView({ block: "nearest" });
+        const b = e.currentTarget;
+        (b.disabled ? li.querySelector('[data-d="' + -d + '"]') : b).focus();
+      } }, d < 0 ? "\u2191" : "\u2193");
+      const grip = h("span", { className: "grip", title: "Ziehen" }, "\u283F"), li = h("li", p === own ? { className: "on" } : null, grip, h("span", { className: "name" }, partName(p)), step2(-1, "nach oben"), step2(1, "nach unten"));
+      li.onpointerdown = (e) => {
+        if (e.button || e.target.closest("button") || e.pointerType === "touch" && !e.target.closest(".grip")) return;
+        e.preventDefault();
+        li.setPointerCapture(e.pointerId);
+        li.classList.add("drag");
+      };
+      li.onpointermove = (e) => {
+        if (!li.classList.contains("drag")) return;
+        const mid = (x) => {
+          const r2 = x.getBoundingClientRect();
+          return (r2.top + r2.bottom) / 2;
+        };
+        let o;
+        while ((o = li.previousElementSibling) && e.clientY < mid(o)) li.after(o);
+        while ((o = li.nextElementSibling) && e.clientY > mid(o)) li.before(o);
+        const r = ul.getBoundingClientRect();
+        if (e.clientY < r.top + 20) ul.scrollTop -= 12;
+        else if (e.clientY > r.bottom - 20) ul.scrollTop += 12;
+      };
+      li.onpointerup = li.onpointercancel = () => {
+        li.classList.remove("drag");
+        pfeile();
+      };
+      row.set(li, p);
+      ul.append(li);
+    }
+    pfeile();
+    dialog("Reihenfolge der Instrumente", [ul, h("p", null, "Zeilen links an den Punkten nach oben oder unten ziehen oder mit den Pfeilen versetzen.")], "\xDCbernehmen", () => {
+      const l = [...ul.children].map((li) => row.get(li));
+      if (l.every((p, i) => p === P[i])) return;
+      let lost = [];
+      if (!edit(() => {
+        lost = arrange(l);
+      })) return false;
+      say("Reihenfolge ge\xE4ndert." + (lost.length ? (lost.length === 1 ? " Eine Klammer" : " " + lost.length + " Klammern") + " um Instrumente, die nicht mehr beieinander stehen, " + (lost.length === 1 ? "ist" : "sind") + " weggefallen; neu setzen unter \u201EStimmen\u201C." : ""));
+    });
+  },
   bad() {
     const l = shownBad(), ul = h("ul", { style: "max-height:55vh" });
     if (!l.length) ul.append(h("li", null, "Alle Takte gehen auf."));
@@ -9022,7 +9819,7 @@ const D = {
     }));
   },
   help() {
-    const r = [["Note ausw\xE4hlen", "Klick"], ["Zeichen l\xF6schen", "Zeichen anklicken, dann " + (mac ? "L\xF6schtaste \u232B" : "Entf oder R\xFCcktaste")], ["Ganzen Takt ausw\xE4hlen", "Klick auf eine freie Stelle im Takt"], ["Ganze Notenzeile ausw\xE4hlen", "Cmd/Strg + A"], ["Text, Titel, Stimmenname \xE4ndern", "Doppelklick"], ["H\xE4ufige Befehle", "Rechtsklick"], ["Noten gr\xF6\xDFer / kleiner", "Cmd/Strg + Plus / Minus"], ["Zeichen und Texte verschieben", "mit der Maus ziehen, fein mit den Pfeiltasten"], ["Bogen oder Gabel verl\xE4ngern, k\xFCrzen", "am Ende ziehen, bis zur gew\xFCnschten Note"], ["Bereich ausw\xE4hlen", "Umschalt + Klick oder Umschalt + \u2190 \u2192"], ["Noteneingabe ein/aus", "N"], ["Ton setzen", "C D E F G A H"], ["Akkordton dar\xFCber", "Umschalt + C \u2026 H"], ["Pause", "0 (Eingabe) oder " + (mac ? "\u232B" : "Entf")], ["Schlagzeug", "G Gro\xDFe, K Kleine Trommel, B Becken, H Hi-Hat (weitere auf den Kn\xF6pfen der Noteneingabe)"], ["Zwei Schlaginstrumente gleichzeitig", "Umschalt + Buchstabe"], ["Dauer", "7 Ganze, 6 Halbe, 5 Viertel, 4 Achtel, 3 Sechzehntel, 2 Zweiunddrei\xDFigstel"], ["Punktiert", "."], ["Halbton h\xF6her/tiefer", "\u2191 \u2193"], ["Oktave h\xF6her/tiefer", "Cmd/Strg + \u2191 \u2193"], ["Legatobogen / Haltebogen", "L / T"], ["Staccato / Akzent", "S / V"], ["Neue Zeile / neue Seite nach dem Takt", "Eingabetaste / Cmd/Strg + Eingabetaste"], ["Entfernen und aufr\xFCcken", "Umschalt + " + (mac ? "\u232B" : "Entf")], ["N\xE4chster / voriger fehlerhafter Takt", "P / Umschalt + P"], ["R\xFCckg\xE4ngig / Wiederholen", "Cmd/Strg + Z / mit Umschalt"], ["Kopieren, Ausschneiden, Einf\xFCgen", "Cmd/Strg + C, X, V"], ["Abspielen, Stopp", "Leertaste"]];
+    const r = [["Note ausw\xE4hlen", "Klick"], ["Zeichen l\xF6schen", "Zeichen anklicken, dann " + (mac ? "L\xF6schtaste \u232B" : "Entf oder R\xFCcktaste")], ["Ganzen Takt ausw\xE4hlen", "Klick auf eine freie Stelle im Takt"], ["Abschnitt ausw\xE4hlen", "Umschalt + Klick in den letzten Takt, auch in einer anderen Notenzeile"], ["Ganze Notenzeile, ganzes St\xFCck", "Cmd/Strg + A, noch einmal Cmd/Strg + A"], ["Notenzeile verschieben", "freie Stelle in der Notenzeile nach oben oder unten ziehen, mit " + (mac ? "\u2325" : "Alt") + " \xFCberall"], ["Text, Titel, Stimmenname \xE4ndern", "Doppelklick"], ["H\xE4ufige Befehle", "Rechtsklick"], ["Noten gr\xF6\xDFer / kleiner", "Cmd/Strg + Plus / Minus"], ["Zeichen und Texte verschieben", "mit der Maus ziehen, fein mit den Pfeiltasten"], ["Bogen oder Gabel verl\xE4ngern, k\xFCrzen", "am Ende ziehen, bis zur gew\xFCnschten Note"], ["Bereich ausw\xE4hlen", "Umschalt + Klick oder Umschalt + \u2190 \u2192"], ["Noteneingabe ein/aus", "N"], ["Ton setzen", "C D E F G A H"], ["Akkordton dar\xFCber", "Umschalt + C \u2026 H"], ["Pause", "0 (Eingabe) oder " + (mac ? "\u232B" : "Entf")], ["Schlagzeug", "G Gro\xDFe, K Kleine Trommel, B Becken, H Hi-Hat (weitere auf den Kn\xF6pfen der Noteneingabe)"], ["Zwei Schlaginstrumente gleichzeitig", "Umschalt + Buchstabe"], ["Dauer", "7 Ganze, 6 Halbe, 5 Viertel, 4 Achtel, 3 Sechzehntel, 2 Zweiunddrei\xDFigstel"], ["Punktiert", "."], ["Halbton h\xF6her/tiefer", "\u2191 \u2193"], ["Oktave h\xF6her/tiefer", "Cmd/Strg + \u2191 \u2193"], ["Legatobogen / Haltebogen", "L / T"], ["Staccato / Akzent", "S / V"], ["Neue Zeile / neue Seite nach dem Takt", "Eingabetaste / Cmd/Strg + Eingabetaste"], ["Entfernen und aufr\xFCcken", "Umschalt + " + (mac ? "\u232B" : "Entf")], ["N\xE4chster / voriger fehlerhafter Takt", "P / Umschalt + P"], ["R\xFCckg\xE4ngig / Wiederholen", "Cmd/Strg + Z / mit Umschalt"], ["Kopieren, Ausschneiden, Einf\xFCgen (Noten oder ganze Takte)", "Cmd/Strg + C, X, V"], ["Abspielen, Stopp", "Leertaste"]];
     dialog("Kurzanleitung", [h("ul", { style: "max-height:55vh" }, ...r.map((x) => h("li", null, h("span", null, x[0]), h("span", { style: "text-align:right;margin-left:16px" }, x[1]))))], null, () => {
     });
   }
@@ -9117,7 +9914,7 @@ function quit() {
 const E = (fn, ...a) => () => edit(() => fn(...a));
 const MENU = [
   ["Datei", [["Neue Partitur \u2026", newScore, "", "any"], ["\xD6ffnen \u2026", () => $("file").click(), "Cmd O", "any"], ...desktop ? [["Notenbestand durchsuchen \u2026", libraryDialog, "Cmd \u21E7 O", "any"], ["Datei schlie\xDFen", closeFile, "Cmd W", "open"]] : [], ...desktop ? [["Scan oder PDF erkennen \u2026", pickScan, "", "any"]] : [], 0, ...desktop ? [["Speichern", () => save(), "Cmd S", "doc"], ["Speichern unter \u2026", () => save(true), "Cmd \u21E7 S", "doc"]] : [["Speichern als MusicXML", () => save(), "Cmd S", "doc"]], ["Einzelstimmen \u2026", partsDialog, "", "doc"], ...desktop ? [["Drucken \u2026", printView, "Cmd P", "file"], ["Als PDF sichern \u2026", savePdf, "", "file"], 0, ["PDF f\xFCrs iPad ablegen", viewToReady, "", "file"], ["Alle Einzelstimmen f\xFCrs iPad ablegen", partsToReady, "", "doc"], ["Ordner f\xFCr Noten, Scans und PDFs \u2026", () => guardAsync(() => folderDialog())(), "", "any"]] : [["Drucken oder als PDF sichern \u2026", printView, "Cmd P", "file"]], 0, ["Papierformat und Notengr\xF6\xDFe \u2026", D.paper, "", "file"], ["F\xFCr den Druck finalisieren \u2026", finishDialog, "", "doc"], ["Titel und Komponist \u2026", D.meta, "", "doc"], 0, ["Programm beenden", quit, mac ? "Cmd Q" : "Alt F4", "any"]]],
-  ["Bearbeiten", [["R\xFCckg\xE4ngig", () => swap(S.undo, S.redo), "Cmd Z", "undo"], ["Wiederholen", () => swap(S.redo, S.undo), "Cmd \u21E7 Z", "redo"], 0, ["Ausschneiden", () => copy(true), "Cmd X"], ["Kopieren", () => copy(false), "Cmd C"], ["Einf\xFCgen", () => edit(paste), "Cmd V", "clip"], ["Ausgew\xE4hltes Zeichen l\xF6schen", deleteSign, "Entf", "sign"], ["Verschobenes Zeichen zur\xFCcksetzen", resetSign, "", "moved"], ["Note l\xF6schen (wird zur Pause)", E(del), "Entf"], ["Ganze Notenzeile ausw\xE4hlen", selectLine, "Cmd A", "doc"], 0, ["Transponieren \u2026", D.trans, "", "doc"]]],
+  ["Bearbeiten", [["R\xFCckg\xE4ngig", () => swap(S.undo, S.redo), "Cmd Z", "undo"], ["Wiederholen", () => swap(S.redo, S.undo), "Cmd \u21E7 Z", "redo"], 0, ["Ausschneiden", () => copy(true), "Cmd X"], ["Kopieren", () => copy(false), "Cmd C"], ["Einf\xFCgen", () => pasteNow(), "Cmd V", "clip"], ["Als neue Takte davor einf\xFCgen", () => pasteNow(true), "", "bars"], ["Ausgew\xE4hltes Zeichen l\xF6schen", deleteSign, "Entf", "sign"], ["Verschobenes Zeichen zur\xFCcksetzen", resetSign, "", "moved"], ["Note l\xF6schen (wird zur Pause)", E(del), "Entf"], ["Takt in allen Notenzeilen ausw\xE4hlen", allRows], ["Ganze Notenzeile ausw\xE4hlen", selectLine, "Cmd A", "doc"], 0, ["Transponieren \u2026", D.trans, "", "doc"]]],
   ["Noten", [["Noteneingabe", () => setInput(!S.input), "N", "doc"], 0, ["Halbton h\xF6her", E(shift, 1), "\u2191"], ["Halbton tiefer", E(shift, -1), "\u2193"], ["Oktave h\xF6her", E(shift, 12), "Cmd \u2191"], ["Oktave tiefer", E(shift, -12), "Cmd \u2193"], ["Andere Schreibweise (cis/des)", E(enharm)], 0, ["\u266F  Erh\xF6hen", E(alterTo, 1)], ["\u266D  Erniedrigen", E(alterTo, -1)], ["\u266E  Aufl\xF6sen", E(alterTo, 0)], 0, ["Haltebogen", E(tie), "T"], ["Kurzer Vorschlag", E(graceNote)], 0, ["Pause davor einschieben", E(pushIn)], ["Entfernen und aufr\xFCcken", E(takeOut), "\u21E7 Entf"], 0, ["Zweite Stimme eingeben", () => {
     setInput(true);
     setVoice(2);
@@ -9138,7 +9935,7 @@ const MENU = [
   ["Umbruch", [["Neue Zeile nach diesem Takt", E(breakAfter, "zeile"), "Eingabetaste"], ["Neue Seite nach diesem Takt", E(breakAfter, "seite"), "Cmd Eingabetaste"], 0, ["Umbruch hier entfernen", E(noBreak)], ["Alle eigenen Umbr\xFCche entfernen", E(noBreaks), "", "doc"]]],
   ["Spr\xFCnge", [["Segno", E(jump, "segno")], ["Coda", E(jump, "coda")], ["Fine", E(jump, "fine")], ["To Coda", E(jump, "tocoda")], 0, ["D.C.", E(jump, "dc")], ["D.C. al Fine", E(jump, "dcf")], ["D.C. al Coda", E(jump, "dcc")], ["D.S.", E(jump, "ds")], ["D.S. al Fine", E(jump, "dsf")], ["D.S. al Coda", E(jump, "dsc")], 0, ["Sprungzeichen im Takt entfernen", E(jump, null)]]],
   ["Text", [["Studierzeichen \u2026", D.mark], ["Studierzeichen neu ordnen (A, B, C \u2026)", E(sortMarks), "", "doc"], 0, ["Liedtext \u2026", D.lyrics], ["Akkordsymbol \u2026", D.chord], ["Text an der Note \u2026", D.text]]],
-  ["Stimmen", [["Stimme hinzuf\xFCgen \u2026", D.add, "", "doc"], ["Stimme l\xF6schen", delStaff], ["Stimme umbenennen \u2026", D.ren], ["Instrumente zuordnen \u2026", () => scanDetails(0), "", "doc"], ["Nach oben", E(movePart, -1)], ["Nach unten", E(movePart, 1)], 0, ["Klammern um Instrumentengruppen \u2026", D.group, "", "score"], 0, ["Einzelstimmen \u2026", partsDialog, "", "doc"], ["Ganze Partitur zeigen", () => viewPart(null), "", "only"]]],
+  ["Stimmen", [["Stimme hinzuf\xFCgen \u2026", D.add, "", "doc"], ["Stimme l\xF6schen", delStaff], ["Stimme umbenennen \u2026", D.ren], ["Instrumente zuordnen \u2026", () => scanDetails(0), "", "doc"], ["Reihenfolge der Instrumente \u2026", D.order, "", "score"], ["Nach oben", E(movePart, -1)], ["Nach unten", E(movePart, 1)], 0, ["Abstand der Notenzeile \u2026", gapDialog], ["Alle Abst\xE4nde zur\xFCcksetzen", E(resetGaps), "", "doc"], 0, ["Klammern um Instrumentengruppen \u2026", D.group, "", "score"], 0, ["Einzelstimmen \u2026", partsDialog, "", "doc"], ["Ganze Partitur zeigen", () => viewPart(null), "", "only"]]],
   ["Ansicht", [["Transponierend", () => setConcert(false), "", "doc"], ["Klingend", () => setConcert(true), "", "score"], ["Notation der Datei \u2026", tuneDialog, "", "doc"], 0, ["Gr\xF6\xDFer", () => zoom(10), "Cmd +", "file"], ["Kleiner", () => zoom(-10), "Cmd \u2212", "file"], ["Mehrtaktpausen ein/aus", () => {
     S.multi = !S.multi;
     load();
@@ -9148,7 +9945,7 @@ const MENU = [
   ["Hilfe", [["Kurzanleitung", D.help, "", "any"]]]
 ];
 const HINT = "Zuerst eine Note oder einen Takt anklicken.";
-const can = { any: () => true, open: () => $("start").hidden, doc: () => !!S.doc, file: () => !!(S.doc || S.raw), undo: () => S.undo.length > 0, redo: () => S.redo.length > 0, scan: () => !!S.doc && !!scan.view, sign: () => !!S.sign, moved: () => isMoved(), clip: () => !!S.clip && !!S.sel, only: () => !!S.only, score: () => !!S.doc && !S.only, sel: () => !!(S.doc && S.sel) };
+const can = { any: () => true, open: () => $("start").hidden, doc: () => !!S.doc, file: () => !!(S.doc || S.raw), undo: () => S.undo.length > 0, redo: () => S.redo.length > 0, scan: () => !!S.doc && !!scan.view, sign: () => !!S.sign, moved: () => isMoved(), clip: () => !!S.clip && !!S.sel, bars: () => !!(S.clip && S.clip.bars && S.sel), only: () => !!S.only, score: () => !!S.doc && !S.only, sel: () => !!(S.doc && S.sel) };
 const items = [];
 let openM = null;
 for (const [t, list] of MENU) {
@@ -9505,6 +10302,10 @@ addEventListener("keydown", (e) => {
     cancelPull();
     return;
   }
+  if (e.key === "Escape" && shove && shove.on) {
+    endShove();
+    return;
+  }
   if (e.key === "Escape" && context_) {
     closeContext();
     return;
@@ -9539,7 +10340,7 @@ addEventListener("keydown", (e) => {
     else if (cmd) {
       if (l === "c") f = () => copy(false);
       else if (l === "x") f = () => copy(true);
-      else if (l === "v") f = () => edit(paste);
+      else if (l === "v") f = () => pasteNow();
     } else if (k === "ArrowRight" || k === "ArrowLeft") f = () => {
       S.last = null;
       move(k === "ArrowRight" ? 1 : -1, e.shiftKey);
@@ -10162,12 +10963,12 @@ const setSpan = (on) => { span = on; $('span').classList.toggle('on', on); $('sp
 $('work').after(h('div', { id: 'fingers', role: 'toolbar', 'aria-label': 'Bearbeiten', hidden: true },
   finger('◀', 'Vorige Note, Zeichen nach links', press('ArrowLeft')), finger('▶', 'Nächste Note, Zeichen nach rechts', press('ArrowRight')),
   finger('▲', 'Halbton höher, Zeichen nach oben', press('ArrowUp')), finger('▼', 'Halbton tiefer, Zeichen nach unten', press('ArrowDown')), h('span', { className: 'gap' }),
-  finger('Bereich', 'Von der gewählten Note bis zur nächsten angetippten auswählen', () => {
-    if (!span && !S.sel) { say('Tippe zuerst auf die erste Note des Bereichs.', true); return; }
+  finger('Bereich', 'Von der gewählten Note oder dem gewählten Takt bis zur nächsten angetippten Stelle auswählen, auch über mehrere Notenzeilen', () => {
+    if (!span && !S.sel) { say('Tippe zuerst auf die erste Note oder auf eine freie Stelle im ersten Takt.', true); return; }
     setSpan(!span);
-    if (span) say('Tippe jetzt auf die letzte Note des Bereichs.');
+    if (span) say('Tippe jetzt auf die letzte Note oder in den letzten Takt, auch in einer anderen Notenzeile.');
   }, 'span'),
-  finger('Kopieren', 'Auswahl kopieren', guard(() => { need(); copy(false); })), finger('Einfügen', 'An der gewählten Stelle einfügen', guard(() => { if (!S.clip) throw new Error('Kopiere zuerst etwas.'); edit(paste); })),
+  finger('Kopieren', 'Auswahl kopieren', guard(() => { need(); copy(false); })), finger('Einfügen', 'An der gewählten Stelle einfügen', guard(() => { if (!S.clip) throw new Error('Kopiere zuerst etwas.'); pasteNow(); })),
   h('span', { className: 'gap' }), finger('Löschen', 'Ausgewähltes löschen', press('Delete')),
   /* Tonhöhe der gewählten Note oder Pause; in der Noteneingabe stehen dieselben Knöpfe oben */
   h('div', { id: 'pitches' }, ...['C', 'D', 'E', 'F', 'G', 'A', 'B'].map((step) => finger(step === 'B' ? 'H' : step, 'Gewählte Note auf ' + (step === 'B' ? 'H' : step) + ' setzen', guard(() => { need(); letter(step); }))))));
@@ -10195,11 +10996,26 @@ $('pages').addEventListener('click', (event) => {
   event.target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, detail: 1, clientX: event.clientX, clientY: event.clientY, shiftKey: true }));
 }, true);
 
+/* Hinweise ohne Tastatur und Maus */
+document.body.classList.add('touch');
+blockHint = (block_) => (block_.a === block_.b && block_.rows.length === 1
+  ? 'Mit „Bereich“ und einem Tipp auf einen anderen Takt erweiterst du die Auswahl. Ziehen verschiebt die Notenzeile.'
+  : '„Kopieren“, dann den ersten Zieltakt antippen und „Einfügen“.');
+everyHint = () => 'Für alle Zeilen: Menü „Stimmen“, „Abstand der Notenzeile …“. ';
+
 const HOLD = 500;
 let touch = null;
 let lastTap = null;
 let ownDouble = 0;
 const mouse = (type, x, y, target) => (target || document.elementFromPoint(x, y) || document.body).dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y, button: 0, buttons: type === 'mouseup' ? 0 : 1 }));
+/* Liegt der Finger auf einer freien Stelle des ausgewählten Takts? Dann verschiebt Ziehen die Notenzeile, überall sonst blättert es */
+function onChosenStaff(x, y, target) {
+  const chosen = block();
+  if (!chosen || chosen.rows.length > 1 || target.closest(NOTE_G)) return false;
+  const hit = barAt(x, y);
+  return !!hit && barNoOf(hit[0]) >= chosen.a && barNoOf(hit[0]) <= chosen.b && rowAt(staffRows(), hit[0]) === chosen.from;
+}
+const cancelDrag = () => { cancelPull(); endShove(); };
 /* Trifft der Finger das ausgewählte Zeichen? Dann die Stelle, an der es wirklich liegt */
 function grip(x, y) {
   if (!S.sign || S.input) return null;
@@ -10221,7 +11037,7 @@ function endTouch() {
 
 $('main').addEventListener('touchstart', (event) => {
   if (event.touches.length === 2 && S.pages) {
-    if (touch && touch.kind === 'drag') cancelPull();
+    if (touch && touch.kind === 'drag') cancelDrag();
     endTouch();
     touch = { kind: 'pinch', from: spread(event.touches), zoom: S.zoom };
     event.preventDefault();
@@ -10231,12 +11047,12 @@ $('main').addEventListener('touchstart', (event) => {
   const { clientX: x, clientY: y } = event.touches[0];
   endTouch();
   if (!S.doc || !event.target.closest('.page')) return;
-  const offset = grip(x, y);
+  const offset = grip(x, y) || (onChosenStaff(x, y, event.target) ? [0, 0] : null);
   touch = { kind: offset ? 'drag' : 'tap', x, y, offset, moved: false };
   if (offset) event.preventDefault();
   touch.timer = setTimeout(() => {
     if (!touch || touch.moved) return;
-    if (touch.kind === 'drag') cancelPull();
+    if (touch.kind === 'drag') cancelDrag();
     touch.kind = 'held';
     guard(() => openContext({ clientX: x, clientY: y, target: document.elementFromPoint(x, y), preventDefault() {} }))();
   }, HOLD);
@@ -10296,7 +11112,7 @@ $('main').addEventListener('touchend', (event) => {
   }
   lastTap = { time: now, x: done.x, y: done.y };
 }, { passive: false });
-$('main').addEventListener('touchcancel', () => { if (touch && touch.kind === 'drag') cancelPull(); endTouch(); });
+$('main').addEventListener('touchcancel', () => { if (touch && touch.kind === 'drag') cancelDrag(); endTouch(); });
 document.addEventListener('dblclick', (event) => { if (Date.now() - ownDouble < 1000) event.stopPropagation(); }, true);
 /* Safari würde sonst die ganze Seite samt Knöpfen vergrößern */
 document.addEventListener('gesturestart', (event) => event.preventDefault());
