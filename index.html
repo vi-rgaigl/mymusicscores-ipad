@@ -151,6 +151,50 @@ input[type=range] { height: 34px; }
 .row > * { margin-right: 12px; }
 #menu { flex: 1; margin-bottom: 2px; }
 #name { flex: 0 1 auto; max-width: 180px; padding-top: 9px; }
+
+/* ---------- Kleine Bildschirme (iPhone, auf- und zugeklappt) ----------
+   Leisten werden einzeilig und lassen sich seitlich schieben, damit Platz für die Noten bleibt. tablet.js setzt „compact“ und „broad“. */
+#bigger { display: none; }
+.compact { font-size: 14px; }
+.compact #bigger { display: flex; }
+.compact header { padding-top: calc(2px + env(safe-area-inset-top)); padding-bottom: 3px; padding-left: calc(8px + env(safe-area-inset-left)); padding-right: calc(8px + env(safe-area-inset-right)); }
+.compact #menu, .compact #bar, .compact #editbar .grp, .compact #fingers { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+/* ohne eigene Ebene, sonst schneidet Safari das aufgeklappte Menü an der Zeile ab */
+.compact #menu, .compact .m { position: static; z-index: auto; }
+.compact #menu { margin: 0; min-width: 0; }
+.compact #menu .m, .compact #bar > *, .compact #editbar .grp > *, .compact #fingers > * { flex: none; }
+.compact #name { display: none; }
+.compact .row { margin: 0; }
+.compact .row > * { margin: 2px 10px 2px 0; }
+.compact .m > .pop { position: fixed; top: calc(46px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)) !important; right: calc(8px + env(safe-area-inset-right)); max-height: calc(100dvh - 60px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+.compact .m > .pop.wide { min-width: 0; columns: 1; }
+.compact .pop p { white-space: normal; }
+.compact.broad .m > .pop { right: auto; min-width: 280px; }
+.compact.broad .m > .pop.wide { columns: 2; width: 560px; max-width: calc(100vw - 24px); }
+.compact main { padding: 8px calc(8px + env(safe-area-inset-right)) 8px calc(8px + env(safe-area-inset-left)); }
+.compact #editbar { margin-top: 2px; padding-top: 2px; }
+.compact #editbar > * { max-width: 100%; margin-right: 0; }
+.compact #editbar .grp > span { display: none; }
+.compact #voices { margin-right: 10px !important; }
+.compact #fingers { gap: 5px; padding: 4px calc(8px + env(safe-area-inset-right)) 4px calc(8px + env(safe-area-inset-left)); }
+.compact #fingers .gap { display: none; }
+.compact #fingers button { padding: 5px 9px; min-width: 42px; }
+/* schmal: zwei Zeilen; die vorige und die nächste Note wählt man hier durch Antippen */
+.compact:not(.broad) #fingers { display: grid; grid-template-columns: 1fr 1fr repeat(4, 1.6fr); }
+.compact:not(.broad) #fingers button { padding: 5px 0; min-width: 0; font-size: 13px; }
+.compact:not(.broad) #fingers > button:nth-child(-n+2) { display: none; }
+.compact:not(.broad) #pitches { grid-column: 1 / -1; gap: 5px; }
+.compact:not(.broad) #pitches button { flex: 1; font-size: 15px; }
+.compact footer { padding: 3px calc(10px + env(safe-area-inset-right)) calc(3px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left)); min-height: 26px; max-height: calc(4.4em + env(safe-area-inset-bottom)); overflow: auto; font-size: 13px; }
+.compact #check, .compact #scanapp, .compact #update, .compact #tune, .compact #view { max-height: 38dvh; overflow: auto; margin-top: 3px; }
+.compact #start { margin: 3vh auto; }
+.compact .box { padding: 14px 16px; max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+/* quer: Menü und Knöpfe nebeneinander, alles Weitere darunter */
+.compact.broad header { display: flex; flex-wrap: wrap; column-gap: 10px; }
+.compact.broad header > * { flex: 1 0 100%; min-width: 0; }
+.compact.broad #top, .compact.broad #bar { flex: 1 1 0; }
+.compact.broad #editbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.compact.broad #editbar > * { flex: none; max-width: none; margin-right: 10px; }
 </style>
 <style id="paper"></style>
 </head>
@@ -10645,6 +10689,9 @@ const scanSheet = () => (localStorage.getItem('mymusicscores-scan') ? runScanApp
    Läuft nach dem Notenprogramm aus ../../src und teilt sich mit ihm den Namensraum. Hier steht nur, was auf dem Tablet anders ist:
    Stücke liegen in der Datenbank des Geräts und werden von selbst gespeichert, Finger ersetzen Maus und Tastatur. */
 
+/* Ein iPad gibt sich in Safari als Mac aus */
+const DEVICE = /iPhone/.test(navigator.userAgent) ? 'iPhone' : 'iPad';
+
 /* ---------- Stücke auf dem Gerät ---------- */
 const shelf = (() => {
   let opened = null;
@@ -10733,13 +10780,81 @@ show1 = (doc, ...rest) => {
 };
 /* Notengröße so, dass die Seite in der Breite auf den Bildschirm passt, solange sie niemand mit zwei Fingern geändert hat */
 let ownZoom = false;
+/* Auf dem iPhone ist eine A3-Seite in voller Breite kleiner, als das Notenprogramm sonst zulässt */
+const MIN_ZOOM = 20;
+zoom = (step) => {
+  S.zoom = Math.min(300, Math.max(MIN_ZOOM, S.zoom + step));
+  $('zv').textContent = S.zoom + ' %';
+  const [w, hh] = paper();
+  const scale = 8.6 * S.zoom / 2100;
+  document.querySelectorAll('#pages .page').forEach((page) => { page.style.width = w * scale + 'px'; page.style.height = hh * scale + 'px'; });
+  paperCss(fmt());
+};
+const pageRoom = () => { const style = getComputedStyle($('main')); return $('main').clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight); };
 function fitWidth() {
   ownZoom = false;
   if (!S.pages) return;
-  const room = $('main').clientWidth - 24;
-  zoom(Math.floor(room * 2100 / (paper()[0] * 8.6)) - S.zoom);
+  zoom(Math.floor(pageRoom() * 2100 / (paper()[0] * 8.6)) - S.zoom);
+  zoomLabel();
 }
-addEventListener('resize', () => { if (!ownZoom && !$('printbox').childNodes.length) fitWidth(); });
+const zoomLabel = () => { $('bigger').firstChild.textContent = ownZoom ? 'Ganze Breite' : 'Größer'; };
+/* Notengröße ändern, ohne die Stelle zu verlieren: Der Punkt x, y (im Notenfeld) bleibt stehen */
+function zoomAt(size, x, y) {
+  const main = $('main');
+  const from = S.zoom;
+  zoom(Math.round(size) - S.zoom);
+  const ratio = S.zoom / from;
+  main.scrollLeft = (main.scrollLeft + x) * ratio - x;
+  main.scrollTop = (main.scrollTop + y) * ratio - y;
+}
+/* „Größer“ vergrößert auf die gewählte Note oder die obere linke Ecke, noch ein Tipp zeigt wieder die ganze Breite */
+function toggleZoom() {
+  const main = $('main');
+  const box = main.getBoundingClientRect();
+  const note = elOf(S.sel);
+  const spot = note && note.getBoundingClientRect();
+  if (ownZoom) {
+    const top = main.scrollTop / main.scrollHeight;
+    fitWidth();
+    main.scrollTop = top * main.scrollHeight;
+  } else {
+    zoomAt(Math.max(90, S.zoom * 2), spot ? spot.left - box.left : 0, spot ? spot.top - box.top : 0);
+    ownZoom = true;
+    if (spot) {
+      const now = elOf(S.sel).getBoundingClientRect();
+      main.scrollLeft += now.left - box.left - box.width / 2;
+      main.scrollTop += now.top - box.top - box.height / 2;
+    }
+  }
+  zoomLabel();
+}
+/* iPhone: wenig Platz in der Breite oder in der Höhe. „broad“: breit genug für alles in einer Zeile */
+function setLayout() {
+  document.body.classList.toggle('compact', innerWidth <= 620 || innerHeight <= 680);
+  document.body.classList.toggle('broad', innerWidth > 560);
+}
+setLayout();
+/* Beim Drehen und beim Auf- und Zuklappen bleiben Stück, Auswahl und Stelle erhalten */
+let shape = [innerWidth, innerHeight].join();
+let viewHeight = 0;
+const noteTop = () => { const note = elOf(S.sel); return note ? note.getBoundingClientRect().top - $('main').getBoundingClientRect().top : -1; };
+addEventListener('scroll', () => { viewHeight = $('main').clientHeight; }, true);
+addEventListener('resize', () => {
+  const main = $('main');
+  const place = main.scrollTop / main.scrollHeight;
+  const top = S.sel ? noteTop() : -1;
+  const seen = top >= 0 && top < (viewHeight || main.clientHeight);
+  setLayout();
+  if (shape === [innerWidth, innerHeight].join()) return;
+  shape = [innerWidth, innerHeight].join();
+  menu(null);
+  closeContext();
+  if ($('printbox').childNodes.length || !S.pages) return;
+  if (!ownZoom) fitWidth();
+  main.scrollTop = place * main.scrollHeight;
+  viewHeight = main.clientHeight;
+  if (seen) show(S.sel);
+});
 
 const readFile = openFile;
 openFile = async (file) => {
@@ -10757,7 +10872,7 @@ async function openPiece(id) {
   try { await openFile(new File([record.xml], record.name)); } finally { nextPiece = null; }
 }
 async function removePiece(record) {
-  if (!confirm('„' + (record.title || record.name) + '“ von diesem iPad löschen? Das lässt sich nicht rückgängig machen.')) return;
+  if (!confirm('„' + (record.title || record.name) + '“ von diesem ' + DEVICE + ' löschen? Das lässt sich nicht rückgängig machen.')) return;
   if (piece === record.id) { clearTimeout(saveTimer); saveTimer = 0; piece = null; }
   await writing;
   await shelf.remove(record.id);
@@ -10785,7 +10900,7 @@ async function listPieces() {
   try { records = await shelf.all(); } catch (error) { failed(error); return; }
   for (const list of document.querySelectorAll('.pieces')) {
     list.textContent = '';
-    if (!records.length) list.append(h('li', { className: 'none' }, 'Noch keine Stücke auf diesem iPad.'));
+    if (!records.length) list.append(h('li', { className: 'none' }, 'Noch keine Stücke auf diesem ' + DEVICE + '.'));
     for (const record of records) {
       list.append(h('li', null,
         h('button', { type: 'button', className: 'open', onclick: () => { closeDlg(); openPiece(record.id).catch(failed); } }, h('b', null, record.title || record.name), h('small', null, record.name + ', ' + day(record.changed))),
@@ -10940,10 +11055,11 @@ rename('Programm beenden', 'Meine Stücke …', piecesDialog);
 /* iPadOS löst beim Antippen auch „Maus darüber“ aus; das Menü ginge damit auf und sofort wieder zu */
 document.querySelectorAll('#menu .m').forEach((item) => { item.onmouseenter = null; });
 
-$('bar').prepend(h('div', { className: 'grp' }, h('button', { type: 'button', id: 'pieces', onclick: () => piecesDialog().catch(failed) }, 'Meine Stücke')));
+$('bar').prepend(h('div', { className: 'grp' }, h('button', { type: 'button', id: 'pieces', onclick: () => piecesDialog().catch(failed) }, 'Meine Stücke')),
+  h('div', { className: 'grp', id: 'bigger' }, h('button', { type: 'button', onclick: toggleZoom }, 'Größer')));
 $('restore').remove();
 const [intro, formats] = $('start').querySelectorAll('p');
-intro.textContent = 'Lege eine neue Partitur an oder öffne eine Notendatei. Alles bleibt auf diesem iPad, Änderungen werden von selbst gespeichert.';
+intro.textContent = 'Lege eine neue Partitur an oder öffne eine Notendatei. Alles bleibt auf diesem ' + DEVICE + ', Änderungen werden von selbst gespeichert.';
 formats.textContent = 'MusicXML zum Bearbeiten, MEI und ABC zum Ansehen';
 $('open2').after(' ', h('button', { type: 'button', id: 'scansheet', onclick: scanSheet }, 'Noten scannen'));
 $('start').append(h('ul', { className: 'pieces' }), h('p', { id: 'offline' }));
@@ -10951,7 +11067,7 @@ $('start').append(h('ul', { className: 'pieces' }), h('p', { id: 'offline' }));
 /* In der App und im Browser sind die Stücke getrennt gespeichert, deshalb vor dem Arbeiten auf den Home-Bildschirm */
 const installed = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 if (!installed) {
-  $('start').querySelector('h1').after(h('p', { id: 'install' }, 'Zuerst einrichten: Öffne diese Seite in Safari (andere Browser zeigen oft nur einen Buchstaben als Symbol). Tippe auf „Teilen“, dann auf „Zum Home-Bildschirm“. Öffne MyMusicScores danach nur noch über das neue Symbol. Stücke, die du hier im Browser anlegst, erscheinen dort nicht.'));
+  $('start').querySelector('h1').after(h('p', { id: 'install' }, 'Zuerst einrichten: Öffne diese Seite in Safari (andere Browser zeigen oft nur einen Buchstaben als Symbol). Tippe auf „Teilen“ (steht auf dem iPhone manchmal hinter „•••“), dann auf „Zum Home-Bildschirm“. Öffne MyMusicScores danach nur noch über das neue Symbol. Stücke, die du hier im Browser anlegst, erscheinen dort nicht.'));
 }
 
 /* ---------- Finger und Stift ---------- */
@@ -10984,6 +11100,7 @@ const drawButtons = buttons;
 buttons = () => {
   drawButtons();
   $('fingers').hidden = !S.doc;
+  $('bigger').hidden = !S.pages;
   $('pitches').hidden = S.input || selPerc();
   if (S.doc) entry('Weitergeben als MusicXML …').title = S.name;
 };
@@ -11063,20 +11180,16 @@ $('main').addEventListener('touchmove', (event) => {
   if (touch.kind === 'pinch') {
     event.preventDefault();
     if (event.touches.length !== 2) return;
-    const want = Math.round(Math.min(300, Math.max(40, touch.zoom * spread(event.touches) / touch.from)) / 10) * 10;
+    const want = Math.round(Math.min(300, Math.max(MIN_ZOOM, touch.zoom * spread(event.touches) / touch.from)) / 5) * 5;
     if (want === S.zoom) return;
     /* die Stelle zwischen den Fingern soll dort bleiben */
     const main = $('main');
     const box = main.getBoundingClientRect();
     const x = (event.touches[0].clientX + event.touches[1].clientX) / 2 - box.left;
     const y = (event.touches[0].clientY + event.touches[1].clientY) / 2 - box.top;
-    const ratio = want / S.zoom;
-    const left = (main.scrollLeft + x) * ratio - x;
-    const top = (main.scrollTop + y) * ratio - y;
-    zoom(want - S.zoom);
+    zoomAt(want, x, y);
     ownZoom = true;
-    main.scrollLeft = left;
-    main.scrollTop = top;
+    zoomLabel();
     return;
   }
   const { clientX: x, clientY: y } = event.touches[0];

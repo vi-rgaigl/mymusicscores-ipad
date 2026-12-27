@@ -1,4 +1,4 @@
-# MyMusicScores fürs iPad
+# MyMusicScores für iPad und iPhone
 
 Nur das fertige Programm, keine Noten. Adresse: https://vi-rgaigl.github.io/mymusicscores-ipad/
 
