@@ -57,10 +57,13 @@ header {
 }
 /* Notenwerte am linken Rand */
 #side {
+  /* alle Knöpfe untereinander; so hoch, wie das Fenster es zulässt */
+  --knob: clamp(19px, calc((100vh - 206px) / 25), 32px);
   flex: none;
-  width: 118px;
-  padding: 8px;
-  overflow: auto;
+  width: 52px;
+  padding: 6px 5px;
+  overflow: hidden auto;
+  scrollbar-width: thin;
   background: var(--bar);
   border-right: 1px solid var(--line);
 }
@@ -70,64 +73,73 @@ header {
 }
 #side .grp {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  margin: 0 0 8px;
-  padding-bottom: 8px;
+  grid-template-columns: 1fr;
+  gap: 2px;
+  margin: 0 0 5px;
+  padding-bottom: 5px;
   border-bottom: 1px solid var(--line);
+}
+#side .grp:last-child {
+  border: 0;
+  margin: 0;
+  padding: 0;
 }
 #side .grp > * {
   margin: 0;
 }
 #side button {
-  padding: 2px 4px;
+  position: relative;
   min-width: 0;
+  height: var(--knob);
+  min-height: 0;
+  padding: 0;
+  line-height: 1;
 }
-#side #accs {
-  grid-template-columns: repeat(3, 1fr);
+#side #accs button {
+  font-size: 19px;
 }
-#side #letters,
-#side #voices {
-  grid-template-columns: repeat(4, 1fr);
+#side #voices > span {
+  font-size: 10px;
+  line-height: 1.2;
+  text-align: center;
 }
-#side #voices > span,
-#side #tie,
-#side #trip {
-  grid-column: 1 / -1;
+/* Schlaginstrumente haben Namen statt Zeichen und brauchen mehr Breite */
+#side:has(#drums:not([hidden])) {
+  width: 142px;
 }
-#side #rest {
-  grid-column: 1 / -1;
-}
-#side #durs {
-  border: 0;
-  margin: 0;
-  padding: 0 0 4px;
-}
-#side #durs #dot {
-  grid-column: 1 / -1;
+#side #drums {
+  margin: 5px 0 0;
+  padding-top: 5px;
+  border-top: 1px solid var(--line);
 }
 #side #drums button {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   width: 100%;
-  margin: 0 0 4px;
+  margin: 0 0 2px;
+  padding: 0 6px;
   text-align: left;
+  white-space: nowrap;
   font-size: 13px;
+}
+#side #drums kbd {
+  margin: 0;
 }
 #editbar svg {
   display: block;
   height: 26px;
   margin: 0 auto;
 }
+#side #editbar svg {
+  height: calc(var(--knob) - 5px);
+}
 #editbar kbd {
   position: absolute;
-  right: 4px;
+  right: 3px;
   bottom: 1px;
-  font: 10px/1.2 sans-serif;
+  font: 9px/1.1 sans-serif;
   opacity: 0.6;
-}
-#durs button {
-  position: relative;
 }
 /* Vorschau der Note unter der Maus */
 #ghost {
@@ -1787,7 +1799,7 @@ input[type='range'] {
 <aside id="side" aria-label="Noteneingabe" hidden>
  <div class="row" id="editbar">
   <div class="grp" id="durs"><button data-dur="4" title="Ganze, Taste 7" aria-label="Ganze"></button><button data-dur="2" title="Halbe, Taste 6" aria-label="Halbe"></button><button data-dur="1" title="Viertel, Taste 5" aria-label="Viertel"></button><button data-dur="0.5" title="Achtel, Taste 4" aria-label="Achtel"></button><button data-dur="0.25" title="Sechzehntel, Taste 3" aria-label="Sechzehntel"></button><button data-dur="0.125" title="Zweiunddreißigstel, Taste 2" aria-label="Zweiunddreißigstel"></button><button id="dot" title="Punktiert, Punkt-Taste" aria-label="Punktiert"></button></div>
-  <div class="grp" id="extras"><button data-l="" id="rest" title="Pause, Taste 0" aria-label="Pause"></button><button id="trip" title="Triole: bei der Eingabe für die nächsten drei Noten">Triole</button><button id="tie" title="Haltebogen, Taste T">Haltebogen</button></div>
+  <div class="grp" id="extras"><button data-l="" id="rest" title="Pause, Taste 0" aria-label="Pause"></button><button id="trip" title="Triole: bei der Eingabe für die nächsten drei Noten" aria-label="Triole"></button><button id="tie" title="Haltebogen, Taste T" aria-label="Haltebogen"></button></div>
   <div class="grp" id="accs"><button data-act="flat" title="Erniedrigen, Taste −">♭</button><button data-act="nat" title="Auflösen, Taste =">♮</button><button data-act="sharp" title="Erhöhen, Taste #">♯</button></div>
   <div class="grp" id="letters"><button data-l="C">C</button><button data-l="D">D</button><button data-l="E">E</button><button data-l="F">F</button><button data-l="G">G</button><button data-l="A">A</button><button data-l="B">H</button></div>
   <div class="grp" id="voices"><span>Stimme</span><button data-v="1" title="Erste Stimme, Hälse nach oben">1</button><button data-v="2" title="Zweite Stimme in derselben Notenzeile, Hälse nach unten">2</button><button data-v="3" title="Dritte Stimme, Hälse nach oben">3</button><button data-v="4" title="Vierte Stimme, Hälse nach unten">4</button></div>
@@ -4075,7 +4087,7 @@ input[type='range'] {
     deleteSign: () => deleteSign,
     dropParts: () => dropParts,
     dropSlur: () => dropSlur,
-    plain: () => plain,
+    plain: () => plain2,
     selectSign: () => selectSign,
     shownMeasure: () => shownMeasure,
     shownStaff: () => shownStaff,
@@ -4275,6 +4287,7 @@ input[type='range'] {
     engrave: () => engrave,
     keyPlan: () => keyPlan,
     ownKeys: () => ownKeys,
+    placeHead: () => placeHead,
     renderPage: () => renderPage
   });
 
@@ -5057,6 +5070,118 @@ input[type='range'] {
     touched: () => touched,
     whole: () => whole
   });
+
+  // src/view/heading.js
+  var heading_exports = {};
+  __export(heading_exports, {
+    headRoom: () => headRoom,
+    headSvg: () => headSvg,
+    heading: () => heading,
+    pageNo: () => pageNo
+  });
+
+  // src/music/credits.js
+  var credits_exports = {};
+  __export(credits_exports, {
+    creditOf: () => creditOf,
+    credits: () => credits
+  });
+  var TYPES2 = ["title", "subtitle", "composer", "arranger", "lyricist", "rights"];
+  function credits(d) {
+    return kids(d.documentElement, "credit").filter((e) => (e.getAttribute("page") || "1") === "1").map((e) => {
+      const words = kids(e, "credit-words");
+      const w = words[0];
+      const type = kid(e, "credit-type");
+      const name = type ? type.textContent.trim().toLowerCase() : "";
+      return {
+        e,
+        type: TYPES2.includes(name) ? name : "",
+        text: words.map((x) => x.textContent).join("").trim(),
+        size: w ? parseFloat(w.getAttribute("font-size")) || 0 : 0,
+        middle: !!w && [w.getAttribute("justify"), w.getAttribute("halign")].includes("center")
+      };
+    }).filter((c) => new RegExp("\\p{L}", "u").test(c.text));
+  }
+  function creditOf(d, type) {
+    const l = credits(d);
+    const c = l.find((x) => x.type === type);
+    if (c || type !== "title") return c ? c.text : "";
+    const top = l.filter((x) => !x.type && x.middle && x.size >= 14 && x.text.length < 120).sort((a, b) => b.size - a.size)[0];
+    return top ? top.text : "";
+  }
+
+  // src/view/heading.js
+  var FONT = "Times,serif";
+  var TITLE = 72;
+  var LINE = 38;
+  var STEP2 = 46;
+  var UNDER = 58;
+  var ABOVE = 95;
+  var BELOW = 105;
+  var TIGHT = { size: 47, above: 32, below: 24 };
+  var plain = (s) => s.replace(/\s+/g, " ").trim().toLowerCase();
+  var lines = (s) => s.split(/\r?\n/).map((x) => x.replace(/\s+/g, " ").trim()).filter(Boolean);
+  function heading() {
+    const [title, composer] = META();
+    const out = { title: lines(title), subs: [], left: [], right: lines(composer) };
+    const seen = new Set([title, composer, ...out.title, ...out.right].map(plain));
+    for (const c of credits(S.doc)) {
+      const at = { subtitle: "subs", arranger: "right", lyricist: "left" }[c.type];
+      if (!at) continue;
+      for (const x of lines(c.text)) {
+        if (seen.has(plain(x))) continue;
+        seen.add(plain(x));
+        out[at].push(x);
+      }
+    }
+    return out;
+  }
+  var tight = () => !!S.headKey && S.tight === S.headKey;
+  var rows = (h2) => Math.max(h2.subs.length, h2.left.length, h2.right.length);
+  function headRoom() {
+    const h2 = heading();
+    const n = h2.title.length;
+    const r = rows(h2);
+    if (!n && !r) return 0;
+    const k = S.headScale || 1;
+    if (tight()) return Math.round((TIGHT.above + TIGHT.below) * k);
+    return Math.round((ABOVE + Math.max(0, n - 1) * TITLE * 1.15 + (n && r ? UNDER : 0) + Math.max(0, r - 1) * STEP2 + BELOW) * k);
+  }
+  var esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  function headSvg(box) {
+    const h2 = heading();
+    const [W, , M] = box;
+    const k = S.headScale || 1;
+    const t = tight();
+    const wide = W - 2 * M;
+    const text = (s, x, y2, size2, anchor, room, more = "") => {
+      const fit = Math.min(size2 * k, room / (0.5 * s.length || 1));
+      const px = Math.round(fit * 10) / 10;
+      return '<text x="'.concat(x, '" y="').concat(Math.round(y2), '" text-anchor="').concat(anchor, '" fill="#000" style="font:').concat(more).concat(px, "px ").concat(FONT, '">').concat(esc(s), "</text>");
+    };
+    const size = t ? TIGHT.size : TITLE;
+    let y = M + (t ? TIGHT.above : ABOVE) * k;
+    let out = "";
+    h2.title.forEach((s, i) => {
+      if (i) y += TITLE * 1.15 * k;
+      out += text(s, W / 2, y, size, "middle", t ? wide * 0.6 : wide);
+    });
+    if (h2.title.length && !t) y += UNDER * k;
+    const side = (h2.subs.length ? 0.32 : 0.48) * wide;
+    h2.subs.forEach((s, i) => {
+      if (!t) out += text(s, W / 2, y + i * STEP2 * k, LINE, "middle", 0.34 * wide);
+    });
+    h2.right.forEach((s, i) => {
+      out += text(s, W - M, y + (t ? (i - h2.right.length + 1) * STEP2 * 0.8 : i * STEP2) * k, LINE, "end", side);
+    });
+    h2.left.forEach((s, i) => {
+      if (!t && !S.only) out += text(s, M, y + i * STEP2 * k, LINE, "start", side);
+    });
+    return out && '<g class="pgHead">'.concat(out, "</g>");
+  }
+  var pageNo = (n, box) => '<text class="page-no" x="'.concat(box[0] / 2, '" y="').concat(box[2] - 8, '" text-anchor="middle" fill="#000" style="font:').concat(Math.round(32 * (S.headScale || 1)), "px ").concat(FONT, '">\u2013 ').concat(n, " \u2013</text>");
+
+  // src/view/section.js
   var noteTag = /<g [^>]*class="(?:note|rest|mRest)\b[^>]*>/g;
   var tagId = (t) => (/\bid="([^"]+)"/.exec(t) || [])[1];
   var drawnNotes = (svg2) => (svg2.match(noteTag) || []).length;
@@ -5183,7 +5308,7 @@ input[type='range'] {
     const l = S.laid;
     if (!l || l.ms < S.slow || l.doc !== S.doc || l.only || S.only || l.concert !== S.concert || l.key !== S.fitKey) return false;
     const t = touched(log);
-    if (!t) return false;
+    if (!t || t.head && headRoom() !== S.keys.head) return false;
     const list = S.sheets || l.plan || sheets();
     if (!list) return false;
     S.sign = null;
@@ -5290,9 +5415,9 @@ input[type='range'] {
       const l = m.querySelectorAll(sel);
       if (ms[i]) ms[i].querySelectorAll(sel).forEach((e, k) => copy3.set(e, l[k]));
     });
-    const plain2 = (m) => kids(m, "note").filter((n) => !isGrace(n) && !isChord(n));
-    const first = (m) => plain2(m)[0];
-    const last = (m) => plain2(m).pop();
+    const plain3 = (m) => kids(m, "note").filter((n) => !isGrace(n) && !isChord(n));
+    const first = (m) => plain3(m)[0];
+    const last = (m) => plain3(m).pop();
     const onNote = (n, e) => {
       if (!n) return;
       const r = kid(n, "rest");
@@ -5362,7 +5487,7 @@ input[type='range'] {
     const ms = kids(p, "measure");
     const at = (m) => ms.indexOf(m);
     const own2 = kids(q, "measure");
-    const lines = [s.from, ...s.starts];
+    const lines2 = [s.from, ...s.starts];
     let o = null;
     own2.forEach((m, i) => {
       if (a + i < s.from || a + i > s.to) m.querySelectorAll("ending").forEach((e) => e.remove());
@@ -5393,7 +5518,7 @@ input[type='range'] {
         c.setAttribute("type", "discontinue");
         add(k, "right", c);
       };
-      for (const k of lines) {
+      for (const k of lines2) {
         if (i < k && j >= k) {
           const c = from.cloneNode(true);
           c.textContent = "(" + (from.textContent.trim() || from.getAttribute("number")) + ")";
@@ -5514,7 +5639,7 @@ input[type='range'] {
       }
     }
     return {
-      plan: keyPlan(x),
+      plan: { ...keyPlan(x), head: s.from ? 0 : S.keys.head },
       xml: new XMLSerializer().serializeToString(x).replace(/<direction[\s>][\s\S]*?<\/direction>/g, (x2) => x2.replace(/<voice>[^<]*<\/voice>/, ""))
     };
   }
@@ -5563,29 +5688,26 @@ input[type='range'] {
       ids.add((/\bid-([^\s"]+)/.exec(t) || [])[1] || tagId(t));
     }
     ids.forEach((i) => i && s.attrs.set(i, S.tk3.getElementAttr(i)));
-    return s.from ? svg2.replace(
-      /(<title class="labelAttr">page<\/title>\s*<tspan[^>]*>\s*<tspan[^>]*>)\d+/,
-      "$1" + ((S.sheets ? S.sheets.indexOf(s) + 1 : 0) || s.tk)
-    ) : svg2;
+    return svg2;
   }
   function respace(s, joined) {
     const [W, H, M] = S.box;
     const room = H - 2 * M;
-    const rows = [];
+    const rows2 = [];
     let off = 0;
     cutTk(excerpt(s, true), [W, 6e4, M], { breaks: "smart", breaksSmartSb: 0 });
     for (let n = 1; n <= S.tk3.getPageCount(); n++) {
       const l = systems(S.tk3.renderToSVG(n), 6e4);
       l.forEach((x) => {
         const i = +(/^ct(\d+)$/.exec(x[0]) || [])[1];
-        if (i >= s.from && i <= s.to) rows.push({ i, a: off + x[1] - 15, b: off + x[2] });
+        if (i >= s.from && i <= s.to) rows2.push({ i, a: off + x[1] - 15, b: off + x[2] });
       });
       if (l.length) off += l[l.length - 1][2] + 60;
     }
-    if (!rows.length || rows[0].i !== s.from) return null;
+    if (!rows2.length || rows2[0].i !== s.from) return null;
     const out = [];
     let top = 0;
-    rows.forEach((r, k) => {
+    rows2.forEach((r, k) => {
       if (!k || r.b - top > room) {
         top = r.a;
         out.push({ ...s, from: r.i, starts: [], cut: true, box: null });
@@ -5810,15 +5932,15 @@ input[type='range'] {
     for (const row2 of svg2.split(/<g [^>]*class="system"[^>]*>/).slice(1)) {
       let left = null;
       row2.split(/(?=<g [^>]*class="measure\b)/).slice(1).forEach((x) => {
-        const lines = [...x.matchAll(/<g [^>]*class="staff\b[^>]*>\s*<path d="M(-?[\d.]+) (-?[\d.]+) L(-?[\d.]+) /g)];
+        const lines2 = [...x.matchAll(/<g [^>]*class="staff\b[^>]*>\s*<path d="M(-?[\d.]+) (-?[\d.]+) L(-?[\d.]+) /g)];
         let i = null;
         for (const t of x.matchAll(/\bid="([^"]+)"/g)) if ((i = index.get(t[1])) != null) break;
-        if (i == null || !lines.length) return;
+        if (i == null || !lines2.length) return;
         const e = extents(x);
-        const right = +lines[0][3];
+        const right = +lines2[0][3];
         const start2 = left == null;
-        if (start2) left = +lines[0][1];
-        l.push({ i, n: rests2[i] || 1, w: right - left, start: start2, top: +lines[0][2] - e.y0, bot: e.y1 - +lines[lines.length - 1][2] });
+        if (start2) left = +lines2[0][1];
+        l.push({ i, n: rests2[i] || 1, w: right - left, start: start2, top: +lines2[0][2] - e.y0, bot: e.y1 - +lines2[lines2.length - 1][2] });
         left = right;
       });
     }
@@ -5882,7 +6004,7 @@ input[type='range'] {
   function survey(pid) {
     const ps = pid ? parts().filter((p) => p.getAttribute("id") === pid) : parts();
     const ms = kids(ps[0], "measure");
-    const lines = rowsNow();
+    const lines2 = rowsNow();
     kids(S.shown.querySelector("score-partwise > part"), "measure").forEach((m, i) => m.setAttribute("id", "mt" + i));
     let bars;
     const acc = [];
@@ -5917,13 +6039,13 @@ input[type='range'] {
       b.mark = !!parts()[0] && !!kids(parts()[0], "measure")[b.i].querySelector("rehearsal");
     });
     const y = { bars, at, real: /* @__PURE__ */ new Map(), gaps: /* @__PURE__ */ new Map(), never: /* @__PURE__ */ new Set(), press: FIN.press, gap: 0, tall: [], title: 0, left: 0 };
-    learn(y, lines, ps.length > 1);
-    y.lines = lines;
+    learn(y, lines2, ps.length > 1);
+    y.lines = lines2;
     if (vast()) {
       const wide = (S.box[0] - 2 * S.box[2]) * 10 - y.left;
-      const full = lines.map((q, n) => {
+      const full = lines2.map((q, n) => {
         const a = y.at.get(q.i);
-        const b = lines[n + 1] ? y.at.get(lines[n + 1].i) : bars.length;
+        const b = lines2[n + 1] ? y.at.get(lines2[n + 1].i) : bars.length;
         return bars.slice(a, b).reduce((s, x) => s + x.w, bars[a].head) / wide;
       }).filter((x) => x < 1.2);
       y.press = Math.max(1, ...full);
@@ -5944,13 +6066,13 @@ input[type='range'] {
     }
     return l;
   }
-  function learn(y, rows, score) {
+  function learn(y, rows2, score) {
     let sum = 0;
     let c = 0;
-    y.title = rows[0].y0;
-    rows.forEach((r, k) => {
+    y.title = rows2[0].y0;
+    rows2.forEach((r, k) => {
       const a = y.at.get(r.i);
-      const nx = rows[k + 1];
+      const nx = rows2[k + 1];
       const b = nx ? y.at.get(nx.i) : y.bars.length;
       if (a == null || b == null) return;
       y.real.set(a + " " + b, r.y1 - r.y0);
@@ -6130,17 +6252,17 @@ input[type='range'] {
       const br = breaksFrom(y, best.pages);
       const satz = { size: best.size, gap };
       await view2(br, satz);
-      const rows = rowsNow();
-      learn(y, rows, !one);
+      const rows2 = rowsNow();
+      learn(y, rows2, !one);
       const [W, H, M] = S.box;
       const room = (H - 2 * M) * 10;
       const wide = (W - 1.5 * M) * 10;
       const starts = best.pages.flat();
       let more = 0;
       let over = 0;
-      rows.forEach((q, n) => {
+      rows2.forEach((q, n) => {
         const b = y.at.get(q.i);
-        const a = n ? y.at.get(rows[n - 1].i) : null;
+        const a = n ? y.at.get(rows2[n - 1].i) : null;
         over = Math.max(over, q.y1 / room, q.x1 / wide);
         if (!n) return;
         if (!br[q.i] && b != null) {
@@ -6151,7 +6273,7 @@ input[type='range'] {
           y.never.add(k2 + " " + end);
           const w2 = y.bars.slice(k2, end).reduce((s, x) => s + x.w, y.bars[k2].head) / ((W - 2 * M) * 10 - y.left);
           y.press = Math.max(0.93, Math.min(y.press, w2 - 4e-3));
-        } else if (q.page !== rows[n - 1].page && br[q.i] !== "seite") {
+        } else if (q.page !== rows2[n - 1].page && br[q.i] !== "seite") {
           more++;
           y.gaps.set(a + " " + b, (y.gaps.get(a + " " + b) || y.gap) + 300);
           y.gap *= 1.06;
@@ -6160,7 +6282,7 @@ input[type='range'] {
       tries.push({
         br,
         satz,
-        rows,
+        rows: rows2,
         pages: S.pages,
         planned: best.pages.length,
         cost: best.cost + more * 25 + Math.max(0, S.pages - best.pages.length) * 2 * FIN.page + Math.max(0, over - 1.004) * 2e3,
@@ -6178,8 +6300,8 @@ input[type='range'] {
         if (n) br[q.i] = q.page === y.lines[n - 1].page ? "zeile" : "seite";
       });
       await view2(br, { size: base2, gap: 12 });
-      const rows = rowsNow();
-      if (S.pages < best.pages) best = { br, satz: S.trial.satz, rows, pages: S.pages, planned: S.pages };
+      const rows2 = rowsNow();
+      if (S.pages < best.pages) best = { br, satz: S.trial.satz, rows: rows2, pages: S.pages, planned: S.pages };
     }
     const turns = best.rows.filter((r, k) => k && r.page !== best.rows[k - 1].page).map((r) => ({ i: r.i, page: r.page - 1, sec: (y.bars[y.at.get(r.i)] || {}).quiet || 0 }));
     return { pid, was, from, turns, ...best };
@@ -6256,6 +6378,7 @@ input[type='range'] {
       S.trial = null;
       S.only = only;
       S.fitKey = "";
+      S.tight = "";
     }
     if (halt || !done.length) {
       load();
@@ -6410,11 +6533,11 @@ input[type='range'] {
   };
   function lift(no, i, place, v, unit) {
     if (v < 1.5) return "";
-    const lines = Math.max(1, Math.ceil((v - 0.965) / 4));
-    const size = Math.round((v - 0.965) / (lines * 0.963 - 0.0745) * 10 * unit);
-    return '<dir xml:id="' + GAP.tag + no + "-" + i + '" staff="' + no + '" place="' + place + '" tstamp="0"><rend fontsize="' + size + 'pt">' + Array(lines).fill(".").join("<lb/>") + "</rend></dir>";
+    const lines2 = Math.max(1, Math.ceil((v - 0.965) / 4));
+    const size = Math.round((v - 0.965) / (lines2 * 0.963 - 0.0745) * 10 * unit);
+    return '<dir xml:id="' + GAP.tag + no + "-" + i + '" staff="' + no + '" place="' + place + '" tstamp="0"><rend fontsize="' + size + 'pt">' + Array(lines2).fill(".").join("<lb/>") + "</rend></dir>";
   }
-  function placeGaps(tk, mei, g, lines) {
+  function placeGaps(tk, mei, g, lines2) {
     var _a;
     const o = tk.getOptions();
     const base2 = +o.spacingStaff;
@@ -6436,8 +6559,8 @@ input[type='range'] {
         space = Math.max(0, low - system - 6);
       }
       mei = mei.replace(new RegExp('<staffDef (?=[^>]*\\bn="' + no + '")'), '<staffDef spacing="' + Math.round(space * 100) / 100 + 'vu" ');
-      (lines || own2.map((i2) => ({ i: i2, page: true }))).forEach((l, k, all2) => {
-        const end = lines && k + 1 < all2.length ? all2[k + 1].i : lines ? 1 / 0 : l.i + 1;
+      (lines2 || own2.map((i2) => ({ i: i2, page: true }))).forEach((l, k, all2) => {
+        const end = lines2 && k + 1 < all2.length ? all2[k + 1].i : lines2 ? 1 / 0 : l.i + 1;
         const m = own2.find((i2) => i2 >= l.i && i2 < end);
         const v = m == null ? usual : g.at[m][no];
         if (v <= low) return;
@@ -6823,29 +6946,37 @@ input[type='range'] {
       ).join("") + "</staffGrp></scoreDef>" + x;
     });
   }
+  function placeHead(mei, room) {
+    const size = Math.max(1, Math.round(room / 0.0879));
+    return mei.replace(
+      /(<\/staffGrp>\s*)(<\/scoreDef>)/,
+      (x, a, b) => a + '<pgHead func="first"><rend halign="center" valign="top" fontsize="' + size + 'pt">T</rend></pgHead>' + b
+    );
+  }
   function engrave(tk, xml, plan2, breaks) {
     const g = plan2.gaps;
-    tk.setOptions({ spacingSystem: OPT.spacingSystem });
-    if (!plan2.bars && !g) return tk.loadData(xml);
+    tk.setOptions({ spacingSystem: OPT.spacingSystem, header: plan2.head ? "auto" : "none" });
+    if (!plan2.bars && !g && !plan2.head) return tk.loadData(xml);
     tk.setOptions({ breaks: "none", inputFrom: "xml" });
     if (!tk.loadData(xml)) return false;
     let mei = tk.getMEI();
-    let lines = null;
+    let lines2 = null;
     if (plan2.bars) mei = ownKeys(mei, plan2.bars);
+    if (plan2.head) mei = placeHead(mei, plan2.head);
     tk.setOptions({ breaks, inputFrom: "mei" });
     if (g) {
       if (breaks !== "none" && Object.keys(g.at).length) {
         if (!tk.loadData(mei)) return false;
-        lines = lineStarts(tk);
+        lines2 = lineStarts(tk);
       }
-      mei = placeGaps(tk, mei, g, lines);
+      mei = placeGaps(tk, mei, g, lines2);
     }
     const ok = tk.loadData(mei);
     tk.setOptions({ inputFrom: "xml" });
     return ok;
   }
   function renderPage(tk, n, plan2) {
-    const svg2 = withoutLifts(tk.renderToSVG(n));
+    const svg2 = withoutLifts(tk.renderToSVG(n)).replace(/<g [^>]*class="pgHead\b[\s\S]*?<\/g>/, "");
     if (!plan2 || plan2.bars || !plan2.mute.size) return svg2;
     let no = 0;
     return svg2.replace(/<g ([^>]*class="(measure|staff|keySig)\b)/g, (x, rest, c) => {
@@ -6966,13 +7097,26 @@ input[type='range'] {
     const want = wantSize();
     const setNotes = (x, breaks) => {
       last = [x, breaks];
+      if (S.doc) S.keys.head = headRoom();
       const t = performance.now();
       if (!(S.doc ? engrave(S.tk, x, S.keys, breaks) : S.tk.loadData(x))) throw new Error("Die Noten konnten nicht gesetzt werden.");
       ms = performance.now() - t;
     };
     let ms = 0;
-    const lines = S.doc ? (S.only ? parts().filter((p) => p.getAttribute("id") === S.only) : parts()).reduce((a, p) => a + staves(p), 0) : 0;
-    const key = [S.only, F.p, F.land, F.size, lines, ...satz ? [satz.size, satz.gap] : [], ...S.doc && !vast() ? gapKey() : []].join();
+    const lines2 = S.doc ? (S.only ? parts().filter((p) => p.getAttribute("id") === S.only) : parts()).reduce((a, p) => a + staves(p), 0) : 0;
+    S.headScale = Math.max(1 / want, Math.min(4, lines2 * 150 / (h2 * 0.93)));
+    S.headKey = satz && !S.trial ? [S.only, F.p, F.land, lines2, satz.size, satz.gap].join() : "";
+    const keyNow = () => [
+      S.only,
+      F.p,
+      F.land,
+      F.size,
+      lines2,
+      ...satz ? [satz.size, satz.gap] : [],
+      S.doc ? headRoom() : 0,
+      ...S.doc && !vast() ? gapKey() : []
+    ].join();
+    let key = keyNow();
     let again = null;
     let last = null;
     const go = (sc2) => {
@@ -7026,8 +7170,13 @@ input[type='range'] {
       return;
     }
     const old = S.doc && fitOf(key);
-    let sc = satz && !(S.trial && S.trial.search) ? want : Math.min(want, old || Math.max(0.15, h2 * 0.93 / (lines * 150 || 1)));
+    let sc = satz && !(S.trial && S.trial.search) ? want : Math.min(want, old || Math.max(0.15, h2 * 0.93 / (lines2 * 150 || 1)));
     go(sc);
+    if (S.headKey && S.tight !== S.headKey && S.keys.head && tooBig([1], ...S.box) > limit()) {
+      S.tight = S.headKey;
+      key = keyNow();
+      go(sc);
+    }
     S.unchecked = 0;
     if (S.trial && !S.trial.search) {
       S.fitKey = key;
@@ -7050,7 +7199,7 @@ input[type='range'] {
       return;
     }
     if (old) S.unchecked = 1;
-    else if (!lines || lines * 300 > h2 / sc) {
+    else if (!lines2 || lines2 * 300 > h2 / sc) {
       for (let k = 0, grown = false; k < 8; k++) {
         const n = S.pages;
         const few = n > 4 && (k < 2 || n > LONG);
@@ -7255,21 +7404,21 @@ input[type='range'] {
   // src/view/pages.js
   function page(i, label) {
     let svg2 = svgOf(i);
-    if (i !== 1 || !S.doc) return svg2;
+    if (!S.doc) return svg2;
     const box = sheetBox(i);
+    const end = (x) => svg2.replace(/<\/svg>\s*$/, () => x + "</svg>");
+    if (i !== 1) return end(pageNo(i, box));
+    svg2 = end(headSvg(box));
     const add = (t, a) => {
       if (!t) return;
       const e = document.createElement("i");
       e.textContent = t;
-      svg2 = svg2.replace(/<\/svg>\s*$/, () => "<text " + a + ' fill="#000">' + e.innerHTML + "</text></svg>");
+      svg2 = end("<text " + a + ' fill="#000">' + e.innerHTML + "</text>");
     };
     if (!label && S.concert && transposing()) {
       add("Klingend", 'x="' + box[2] + '" y="' + (box[2] - 5) + '" style="font:italic 36px Times,serif"');
     }
     add(label, 'class="part-title" x="' + box[2] + '" y="' + (box[2] - 5) + '" style="font:bold 52px Times,serif"');
-    if (S.only || !S.doc.querySelector("score-partwise > credit")) {
-      add(META()[1], 'x="' + (box[0] - box[2]) + '" y="' + (box[2] + 50) + '" text-anchor="end" style="font:36px Times,serif"');
-    }
     return svg2;
   }
   function draw() {
@@ -7378,7 +7527,7 @@ input[type='range'] {
       if (tip) e.title = tip;
       d.append(e);
     };
-    const lines = (st) => [...st.children].filter((c) => c.localName === "path").slice(0, 5).map((c) => c.getBoundingClientRect());
+    const lines2 = (st) => [...st.children].filter((c) => c.localName === "path").slice(0, 5).map((c) => c.getBoundingClientRect());
     const p0 = S.only ? parts().find((p) => p.getAttribute("id") === S.only) : parts()[0];
     const ms = kids(p0, "measure");
     for (const i in br) {
@@ -7386,7 +7535,7 @@ input[type='range'] {
       const g = n && elOf(n.getAttribute("id"));
       const y = g && d.contains(g) && g.closest("g.system");
       if (!y) continue;
-      const st = lines(y.querySelector("g.staff"))[0];
+      const st = lines2(y.querySelector("g.staff"))[0];
       if (st) {
         add(
           "brk",
@@ -7408,7 +7557,7 @@ input[type='range'] {
           const st = g.closest("g.staff");
           if (!st || seen.has(st)) continue;
           seen.add(st);
-          const l = lines(st);
+          const l = lines2(st);
           if (l.length) add("bad", l[0].left, l[0].top - 4, l[0].width, l[l.length - 1].bottom - l[0].top + 8);
         }
       }
@@ -7539,7 +7688,7 @@ input[type='range'] {
     }
     return null;
   }
-  var plain = (t) => t.replace(/[\s\u00a0]+/g, "").toLowerCase();
+  var plain2 = (t) => t.replace(/[\s\u00a0]+/g, "").toLowerCase();
   function byOrder(g, cls, find, text) {
     const gm = g.closest("g.measure");
     const no = (e) => +(attrOf(e.id, e).staff || "1").split(" ")[0];
@@ -7550,12 +7699,12 @@ input[type='range'] {
     const m = kids(st[0], "measure")[at];
     const list = m ? find(m, st[1]) : [];
     const same = [...gm.querySelectorAll("g." + cls)].filter((e, i, a) => a.findIndex((x) => x.id === e.id) === i && no(e) === my);
-    const t = text && plain(g.textContent);
+    const t = text && plain2(g.textContent);
     if (list.length === same.length) {
       const x = list[same.findIndex((e) => e.id === g.id)];
-      if (x && (!text || !t || !plain(text(x)) || plain(text(x)) === t)) return x;
+      if (x && (!text || !t || !plain2(text(x)) || plain2(text(x)) === t)) return x;
     }
-    const hit = text && t ? list.filter((x) => plain(text(x)) === t) : [];
+    const hit = text && t ? list.filter((x) => plain2(text(x)) === t) : [];
     return hit.length === 1 ? hit[0] : null;
   }
   var directionsIn = (sel) => (m, st) => kids(m, "direction").filter((d) => +(txt(d, "staff") || 1) === st && d.querySelector(sel));
@@ -8043,16 +8192,16 @@ input[type='range'] {
   }).map(([name, words]) => [name, words.split(", ")]);
   var wordsFor = (text) => WORDS.filter(([name]) => text.startsWith(name)).flatMap(([, words]) => words);
   function distance(a, b) {
-    const rows = [Array.from({ length: b.length + 1 }, (_, j) => j)];
+    const rows2 = [Array.from({ length: b.length + 1 }, (_, j) => j)];
     for (let i = 1; i <= a.length; i++) {
-      rows[i] = [i];
+      rows2[i] = [i];
       for (let j = 1; j <= b.length; j++) {
         const change = a[i - 1] === b[j - 1] ? 0 : 1;
-        rows[i][j] = Math.min(rows[i - 1][j] + 1, rows[i][j - 1] + 1, rows[i - 1][j - 1] + change);
-        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) rows[i][j] = Math.min(rows[i][j], rows[i - 2][j - 2] + 1);
+        rows2[i][j] = Math.min(rows2[i - 1][j] + 1, rows2[i][j - 1] + 1, rows2[i - 1][j - 1] + change);
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) rows2[i][j] = Math.min(rows2[i][j], rows2[i - 2][j - 2] + 1);
       }
     }
-    return rows[a.length][b.length];
+    return rows2[a.length][b.length];
   }
   function rank(query, text) {
     const q = simple(query);
@@ -8292,9 +8441,9 @@ input[type='range'] {
     const V = P.filter((p) => !soft[id(p)]);
     const raw = most(V.map((p) => keySeq(p, 0)));
     const adj = most(V.map((p) => keySeq(p, t[id(p)])));
-    const plain2 = /^[0,]*$/.test(raw[0]);
+    const plain3 = /^[0,]*$/.test(raw[0]);
     if (had) {
-      if (raw[1] > adj[1] && !plain2 && tr.length > 1) return { mode: "klingend", sure: false, why: "widerspruch", t, clef };
+      if (raw[1] > adj[1] && !plain3 && tr.length > 1) return { mode: "klingend", sure: false, why: "widerspruch", t, clef };
       for (const p of P) if (!tunesIn(p).length && t[id(p)] && (keySeq(p, 0) === adj[0] || keySeq(p, t[id(p)]) !== adj[0])) t[id(p)] = 0;
       return { mode: "transponierend", sure: true, why: "angabe", t, clef };
     }
@@ -8302,7 +8451,7 @@ input[type='range'] {
       for (const p of P) if (soft[id(p)] && keySeq(p, t[id(p)]) !== adj[0]) t[id(p)] = 0;
       return { mode: "transponierend", sure: true, why: "vorzeichen", t, clef };
     }
-    return { mode: "klingend", sure: raw[1] > adj[1] && !plain2, why: raw[1] > adj[1] && !plain2 ? "gleich" : "offen", t, clef };
+    return { mode: "klingend", sure: raw[1] > adj[1] && !plain3, why: raw[1] > adj[1] && !plain3 ? "gleich" : "offen", t, clef };
   }
   function mkTune(semi) {
     const T = TUNES.find((x) => x[0] === semi);
@@ -9399,7 +9548,7 @@ input[type='range'] {
   var isWholeRest = (n) => isRest(n) && (kid(n, "rest").getAttribute("measure") === "yes" || !txt(n, "type"));
   function readBar(m) {
     const { div } = context(m);
-    const lines = [];
+    const lines2 = [];
     const all2 = [];
     let t = 0;
     let lead2 = [];
@@ -9421,8 +9570,8 @@ input[type='range'] {
         lead2 = [];
         continue;
       }
-      let l = lines.find((l2) => l2.voice === voice(c) && l2.staff === staff(c));
-      if (!l) lines.push(l = { voice: voice(c), staff: staff(c), list: [] });
+      let l = lines2.find((l2) => l2.voice === voice(c) && l2.staff === staff(c));
+      if (!l) lines2.push(l = { voice: voice(c), staff: staff(c), list: [] });
       cur = {
         lead: lead2,
         notes: [c],
@@ -9440,7 +9589,7 @@ input[type='range'] {
       l.list.push(cur);
       all2.push(cur);
     }
-    return { div, lines, all: all2, tail: lead2 };
+    return { div, lines: lines2, all: all2, tail: lead2 };
   }
   var rhythm = (l) => l.map((e) => (e.rest ? "r" : "n") + Math.round(e.d * 1e3)).join(" ");
   function columns(m, bad) {
@@ -9564,8 +9713,8 @@ input[type='range'] {
     });
     return out;
   }
-  function mergeLines(lines) {
-    const out = lines.map((l) => ({ ...l, list: [...l.list] }));
+  function mergeLines(lines2) {
+    const out = lines2.map((l) => ({ ...l, list: [...l.list] }));
     let merged = false;
     for (const st of new Set(out.map((l) => l.staff))) {
       const own2 = out.filter((l) => l.staff === st);
@@ -9601,8 +9750,8 @@ input[type='range'] {
     bar2.all.forEach((e) => {
       e.at = isWholeRest(e.notes[0]) ? null : timeAt(e.x, cols);
     });
-    const { lines, merged } = mergeLines(bar2.lines);
-    const ways = lines.map((l) => waysToFit(l.list, x.nom, prior).slice(0, 40));
+    const { lines: lines2, merged } = mergeLines(bar2.lines);
+    const ways = lines2.map((l) => waysToFit(l.list, x.nom, prior).slice(0, 40));
     if (ways.some((w) => !w.length)) return [];
     const sum = (c) => c.reduce((a, w) => a + w.cost, 0);
     const all2 = [ways.map((w) => w[0])];
@@ -9617,7 +9766,7 @@ input[type='range'] {
       ).join("|");
       if (seen.has(key)) continue;
       seen.add(key);
-      const plan2 = lines.map((l, i) => ({
+      const plan2 = lines2.map((l, i) => ({
         voice: l.voice,
         staff: l.staff,
         steps: c[i].steps.map(({ e, ...s }) => e ? { ...s, i: e.i } : s)
@@ -9909,7 +10058,7 @@ input[type='range'] {
         );
       });
     };
-    const plain2 = () => {
+    const plain3 = () => {
       let l = [];
       try {
         l = suggestions(x);
@@ -9919,14 +10068,14 @@ input[type='range'] {
       list(l);
     };
     if (!scan.view || !scan.view.spots || !scan.view.spots.has(x.m)) {
-      plain2();
+      plain3();
       return;
     }
     if (!x.seen) box.append(h("span", { role: "status" }, "Wird mit dem Scan verglichen \u2026"));
     compared(x).then(async (l) => {
       if (shownFix !== x) return;
       if (!l) {
-        plain2();
+        plain3();
         return;
       }
       list(l);
@@ -10385,8 +10534,8 @@ input[type='range'] {
       const a = new Float32Array(w * h2);
       const b = new Float32Array(w * h2);
       const n = 2 * r + 1;
-      const pass = (src, dst, len, step2, lines, jump2) => {
-        for (let l = 0; l < lines; l++) {
+      const pass = (src, dst, len, step2, lines2, jump2) => {
+        for (let l = 0; l < lines2; l++) {
           const o2 = l * jump2;
           let s = 0;
           for (let i = -r; i <= r; i++) s += src[o2 + Math.min(len - 1, Math.max(0, i)) * step2];
@@ -10612,13 +10761,13 @@ input[type='range'] {
     const xa = Math.min(...l.map((p) => p.x));
     const xb = Math.max(...l.map((p) => p.x + p.w));
     const ys = [...new Set([].concat(...l.map((p) => p.y)))];
-    const rows = new Float32Array(h2);
+    const rows2 = new Float32Array(h2);
     const a = Math.max(0, Math.round(xa * k0 * 1.15));
     const b = Math.min(w, Math.round(xb * k0 * 0.85));
     for (let y = 0; y < h2; y++) {
       let v2 = 0;
       for (let x = a; x < b; x += 2) if (g[y * w + x] < 128) v2++;
-      rows[y] = v2 * 2 / Math.max(1, b - a);
+      rows2[y] = v2 * 2 / Math.max(1, b - a);
     }
     let best = { v: -1 };
     const test = (k2, dy2) => {
@@ -10626,8 +10775,8 @@ input[type='range'] {
       for (const y of ys) {
         for (let i = 0; i < 5; i++) {
           const c = (y + dy2 + i * 10) * k2;
-          const q = at(rows, c);
-          v2 += Math.max(q, at(rows, c - 1) * 0.9, at(rows, c + 1) * 0.9) - 0.5 * at(rows, c + 5 * k2);
+          const q = at(rows2, c);
+          v2 += Math.max(q, at(rows2, c - 1) * 0.9, at(rows2, c + 1) * 0.9) - 0.5 * at(rows2, c + 5 * k2);
         }
       }
       if (v2 > best.v) best = { v: v2, k: k2, dy: dy2 };
@@ -10671,12 +10820,12 @@ input[type='range'] {
     pg.fit = fits.get(pl.page);
     return pg;
   }
-  function scanBit(pg, pl, s) {
+  function scanBit(pg, pl, s, shift2 = 0) {
     const { k, dx, dy } = pg.fit;
     const W = Math.ceil(pl.w);
     const H = CMP.up + CMP.down;
     const x0 = pl.x + dx;
-    const y0 = pl.y[s] + dy - CMP.up;
+    const y0 = pl.y[s] + dy - CMP.up + shift2;
     const raw = new Float32Array(W * (H + 20));
     const at = (x, y) => {
       const a = Math.max(0, Math.round(x * k));
@@ -10750,6 +10899,15 @@ input[type='range'] {
       }
     }
     return { bit, w: W, h: H, quality };
+  }
+  function sharpBit(pg, pl, s) {
+    let best = scanBit(pg, pl, s);
+    for (const shift2 of [-0.5, -0.25, 0.25]) {
+      if (best.quality >= CMP.sharp) break;
+      const other = scanBit(pg, pl, s, shift2);
+      if (other.quality > best.quality) best = other;
+    }
+    return best;
   }
   async function planBits(m, plan2) {
     const doc = new DOMParser().parseFromString(barDoc(m, plan2), "application/xml");
@@ -11000,7 +11158,7 @@ input[type='range'] {
     if (!pg) return null;
     const bad = new Set(badBars().map((b) => b.m));
     const cols = columns(x.m, bad);
-    const sc = pl.y.map((_, s) => scanBit(pg, pl, s));
+    const sc = pl.y.map((_, s) => sharpBit(pg, pl, s));
     if (sc.some((s) => s.quality < CMP.sharp)) return null;
     sc.forEach((s) => {
       s.far = farness(s.bit, s.w, s.h);
@@ -11511,12 +11669,12 @@ input[type='range'] {
     const q = S.doc.querySelector("attributes > time");
     const now = q ? txt(q, "beats") + "/" + txt(q, "beat-type") : "";
     const opt = [["", "wie erkannt"], ...INS.filter((i) => !i[7] && !i[8]).map((i) => [i[0], i[0]])];
-    const rows = P.map((p, i) => [
+    const rows2 = P.map((p, i) => [
       { name: "i" + i, label: "Zeile " + (i + 1) + " von oben", type: "select", options: opt },
       { name: "n" + i, label: "Name", value: partName(p) }
     ]);
     const pick = h("select", { "aria-label": "Besetzung \xFCbernehmen" });
-    const lines = h("label", { hidden: true }, "Besetzung \xFCbernehmen", pick);
+    const lines2 = h("label", { hidden: true }, "Besetzung \xFCbernehmen", pick);
     let own2 = [];
     dialog(
       "Erkannte Noten erg\xE4nzen",
@@ -11531,8 +11689,8 @@ input[type='range'] {
           { name: "c", label: "Komponist", value: c }
         ],
         { name: "z", label: "Taktart am Anfang", type: "select", options: TIMES, value: now || "4/4" },
-        lines,
-        ...rows
+        lines2,
+        ...rows2
       ],
       "\xDCbernehmen",
       (v) => edit(() => {
@@ -11579,7 +11737,7 @@ input[type='range'] {
       own2 = lineups(P.length);
       pick.textContent = "";
       pick.append(h("option", { value: "" }, "keine"), ...own2.map((x, i) => h("option", { value: i }, lineupText(x))));
-      lines.hidden = !own2.length;
+      lines2.hidden = !own2.length;
       suggestTexts("t", "c");
     };
     offer();
@@ -11595,7 +11753,7 @@ input[type='range'] {
     };
     if (desktop && !library.list) {
       loadLibrary().then(() => {
-        if (lines.isConnected && !pick.value) offer();
+        if (lines2.isConnected && !pick.value) offer();
       });
     }
     $("shade").classList.toggle("side", !$("scanview").hidden);
@@ -11824,6 +11982,7 @@ input[type='range'] {
     } else drawInto($("herobars"), $("welcome").textContent, "#fff");
     const list = listedPieces(all2);
     $("recent").hidden = !all2.length || !list.length && $("find").hidden;
+    $("recenttitle").hidden = !list.length;
     $("recentlist").textContent = "";
     for (const piece2 of list) {
       const [li, img] = row(piece2);
@@ -11844,7 +12003,7 @@ input[type='range'] {
       const { name, format, data, home, id } = await copy3.read();
       show1(new DOMParser().parseFromString(data, "application/xml"), null, name);
       S.home = home;
-      adoptCopy({ id, time: copy3.time });
+      adoptCopy({ id, time: copy3.time, old: copy3.old });
       if (format) {
         S.fmt = format;
         setPaper({});
@@ -11863,7 +12022,16 @@ input[type='range'] {
       const li = h(
         "li",
         null,
-        h("span", null, h("b", null, copy3.title || copy3.name), h("small", null, copy3.time ? copy3.name + ", " + when(copy3.time) : copy3.name)),
+        h(
+          "span",
+          null,
+          h("b", null, copy3.title || copy3.name),
+          h(
+            "small",
+            null,
+            copy3.time ? copy3.name + ", " + when(copy3.time) : copy3.old ? "aus einer fr\xFCheren Version der App, vielleicht schon gespeichert" : copy3.name
+          )
+        ),
         h(
           "span",
           null,
@@ -11916,7 +12084,7 @@ input[type='range'] {
     if (small) {
       small.textContent = list.length === 1 ? list[0].title || list[0].name : list.length + " nicht gespeicherte St\xFCcke";
     }
-    button.onclick = () => list.length === 1 ? restore(list[0]) : copiesDialog(list);
+    button.onclick = () => desktop ? copiesDialog(list) : restore(list[0]);
   }
   function startStart() {
     $("open2").onclick = () => $("file").click();
@@ -13309,13 +13477,13 @@ input[type='range'] {
         news.push(at);
       });
       rememberBars(true);
-      const rows = staffRows();
+      const rows2 = staffRows();
       const copies2 = /* @__PURE__ */ new Map();
       const copyOf = (l) => {
         const k = old.indexOf(l.p) + "/" + l.st;
         if (!copies2.has(k)) {
-          const i = rows.findIndex((r) => r.p === l.p && r.st === l.st);
-          copies2.set(k, copyBars({ a: 0, b: cnt - 1, rows: [rows[i]] }).rows[0].bars);
+          const i = rows2.findIndex((r) => r.p === l.p && r.st === l.st);
+          copies2.set(k, copyBars({ a: 0, b: cnt - 1, rows: [rows2[i]] }).rows[0].bars);
         }
         return copies2.get(k);
       };
@@ -13331,7 +13499,7 @@ input[type='range'] {
       });
       U.forEach((t, i) => {
         const p = news[t.k];
-        const row2 = rows.findIndex((r) => r.p === p && r.st === t.st);
+        const row2 = rows2.findIndex((r) => r.p === p && r.st === t.st);
         const bars = P.plan[i].map((x, b) => {
           if (x < 0) return { div: 1, fifths: 0, semi: 0, l: [] };
           let l = L[x];
@@ -13359,9 +13527,9 @@ input[type='range'] {
         T.filter((t) => t.perc).forEach((t, i) => {
           const q = own2[i];
           if (!q) return;
-          const from = rows.findIndex((r) => r.p === q);
-          const to = rows.findIndex((r) => r.p === news[t.k]);
-          const k = copyBars({ a: 0, b: cnt - 1, rows: [rows[from]] });
+          const from = rows2.findIndex((r) => r.p === q);
+          const to = rows2.findIndex((r) => r.p === news[t.k]);
+          const k = copyBars({ a: 0, b: cnt - 1, rows: [rows2[from]] });
           k.lens = lens;
           k.sure = true;
           pasteBars(k, 0, to);
@@ -14177,9 +14345,9 @@ input[type='range'] {
     });
     input.setAttribute("autocorrect", "off");
     let on = -1;
-    const rows = () => [...list.querySelectorAll("button:not(:disabled)")];
+    const rows2 = () => [...list.querySelectorAll("button:not(:disabled)")];
     const choose = (i) => {
-      const all2 = rows();
+      const all2 = rows2();
       if (!all2.length) {
         on = -1;
         return;
@@ -14226,14 +14394,14 @@ input[type='range'] {
       if (hits.some((x2) => x2.needsNote && !x2.ready)) list.append(h("p", null, HINT));
       else if (!hits.length) list.append(h("p", null, "Kein Befehl passt dazu."));
       on = -1;
-      if (rows().length) choose(0);
+      if (rows2().length) choose(0);
     };
     input.oninput = fill2;
     input.onkeydown = (e) => {
       if (e.key === "ArrowDown") choose(on + 1);
       else if (e.key === "ArrowUp") choose(on < 0 ? -1 : on - 1);
       else if (e.key === "Enter" && !e.isComposing) {
-        const b2 = rows()[on];
+        const b2 = rows2()[on];
         if (b2) b2.click();
       } else return;
       e.preventDefault();
@@ -16298,14 +16466,14 @@ input[type='range'] {
   }
   function multiRests(p) {
     const ms = kids(p, "measure");
-    const plain2 = (m) => !!kid(m, "note") && [...m.children].every(
+    const plain3 = (m) => !!kid(m, "note") && [...m.children].every(
       (c) => c.localName === "note" ? isRest(c) && !c.querySelector("fermata") : ["backup", "forward", "print"].includes(c.localName) || c.localName === "barline" && c.getAttribute("location") === "right"
     );
     const full = (m) => kid(m, "note") && kids(m, "note").every((n) => isRest(n) && !n.querySelector("fermata")) && m.getAttribute("implicit") !== "yes" && !m.querySelector("ending");
     for (let i = 0; i < ms.length; i++) {
       if (!full(ms[i]) || ms[i].querySelector("barline[location=right]")) continue;
       let k = i + 1;
-      while (k < ms.length && full(ms[k]) && plain2(ms[k]) && !pi(ms[k], "stimme")) {
+      while (k < ms.length && full(ms[k]) && plain3(ms[k]) && !pi(ms[k], "stimme")) {
         k++;
         if (ms[k - 1].querySelector("barline")) break;
       }
@@ -17448,7 +17616,7 @@ input[type='range'] {
   var staffRows = () => (S.only ? parts().filter((p) => p.getAttribute("id") === S.only) : parts()).flatMap(
     (p) => Array.from({ length: staves(p) }, (_, i) => ({ p, st: i + 1 + "" }))
   );
-  var rowAt = (rows, n) => rows.findIndex((r) => r.p === n.closest("part") && r.st === staff(n));
+  var rowAt = (rows2, n) => rows2.findIndex((r) => r.p === n.closest("part") && r.st === staff(n));
   var barNoOf = (n) => kids(n.closest("part"), "measure").indexOf(n.closest("measure"));
   var rowNotes = (m, st) => kids(m, "note").filter((n) => staff(n) === st);
   function block() {
@@ -17509,7 +17677,7 @@ input[type='range'] {
   function eachLine(fn, every) {
     const k = block();
     const keep3 = [S.sel, S.sel2, S.block];
-    const lines = [];
+    const lines2 = [];
     let bad = null;
     let done = 0;
     let log = changes();
@@ -17518,10 +17686,10 @@ input[type='range'] {
       const vs = [...new Set(ns.map(voice))].sort((a, b) => a - b);
       for (const v of every ? vs : vs.slice(0, 1)) {
         const l = ns.filter((n) => voice(n) === v);
-        lines.push([l[0], l[l.length - 1]]);
+        lines2.push([l[0], l[l.length - 1]]);
       }
     }
-    for (const [x, y] of lines) {
+    for (const [x, y] of lines2) {
       S.block = null;
       S.sel = x.getAttribute("id");
       S.sel2 = x === y ? null : y.getAttribute("id");
@@ -17636,7 +17804,7 @@ input[type='range'] {
   }
   function copyBars(k) {
     const lens = [];
-    const rows = k.rows.map((r) => {
+    const rows2 = k.rows.map((r) => {
       const vs = voices(r.p, r.st);
       const perc = isPerc(r.p);
       const bars = kids(r.p, "measure").slice(k.a, k.b + 1).map((m, i) => {
@@ -17651,7 +17819,7 @@ input[type='range'] {
       });
       return { pid: r.p.getAttribute("id"), doc: S.docId, perc, bars };
     });
-    return { lens, rows, all: k.all };
+    return { lens, rows: rows2, all: k.all };
   }
   function emptyRow(m, st) {
     kids(m, "note").forEach((n) => {
@@ -17700,7 +17868,7 @@ input[type='range'] {
     }
     return { spot, at };
   }
-  function fillRow(m, { spot, at }, lines) {
+  function fillRow(m, { spot, at }, lines2) {
     const out = [];
     const jump2 = (d) => {
       if (d) {
@@ -17710,7 +17878,7 @@ input[type='range'] {
       }
     };
     let cur = at;
-    for (const l of lines) {
+    for (const l of lines2) {
       jump2(-cur);
       cur = 0;
       for (const x of l) {
@@ -17726,9 +17894,9 @@ input[type='range'] {
   }
   function weave(list) {
     const vs = [...new Set(list.filter((x) => x.v >= 0).map((x) => x.v))].sort((a, b) => a - b);
-    const lines = vs.map((v) => list.filter((x) => x.v === v));
+    const lines2 = vs.map((v) => list.filter((x) => x.v === v));
     for (const x of list.filter((x2) => x2.v < 0)) {
-      const l = lines.find((l2) => l2.some((y) => y.v >= 0 && (y.o === x.o || y.o + y.d === x.o))) || lines[0];
+      const l = lines2.find((l2) => l2.some((y) => y.v >= 0 && (y.o === x.o || y.o + y.d === x.o))) || lines2[0];
       if (!l.some((y) => y.v >= 0 && (y.o === x.o || y.o + y.d === x.o))) {
         const o = Math.max(0, ...l.filter((y) => y.v >= 0 && y.o < x.o).map((y) => y.o));
         let f = kid(x.el, "offset");
@@ -17744,7 +17912,7 @@ input[type='range'] {
       l.push(x);
     }
     const rank2 = (x) => x.v >= 0 ? 2 : [...x.el.querySelectorAll("direction-type > *")].some((e) => e.getAttribute("type") === "stop") ? 0 : 1;
-    return lines.map(
+    return lines2.map(
       (l) => l.map((x, i) => [x, i]).sort(([a, i], [b, j]) => a.o - b.o || rank2(a) - rank2(b) || i - j).map((x) => x[0])
     );
   }
@@ -17797,13 +17965,13 @@ input[type='range'] {
       appendMeasure();
       fresh2++;
     }
-    const rows = clip.rows.map((r, i) => ({
+    const rows2 = clip.rows.map((r, i) => ({
       ...r,
       bars: r.bars.slice(),
       ...all2[from + i],
       ms: kids(all2[from + i].p, "measure").slice(a, a + n)
     }));
-    rows.forEach((r) => {
+    rows2.forEach((r) => {
       const perc = isPerc(r.p);
       if (r.perc !== perc && r.bars.some((b) => b.l.some((x) => x.v >= 0 && !isRest(x.el)))) {
         throw new Error(
@@ -17812,7 +17980,7 @@ input[type='range'] {
       }
     });
     if (!clip.sure) {
-      rows[0].ms.forEach((m, i) => {
+      rows2[0].ms.forEach((m, i) => {
         const c = context(m);
         const nom = c.beats * 4 / c.type;
         const all3 = col(m).map((x) => extent(x) / context(x).div);
@@ -17828,7 +17996,7 @@ input[type='range'] {
         }
       });
     }
-    for (const r of rows) {
+    for (const r of rows2) {
       const vs = voices(r.p, r.st);
       const many = staves(r.p) > 1;
       const same = r.pid === r.p.getAttribute("id") && r.doc === S.docId;
@@ -17907,8 +18075,8 @@ input[type='range'] {
         accidentals(m);
       });
     }
-    setBlock(a, a + n - 1, from, from + rows.length - 1);
-    return plural(n, "Takt", "Takte") + (rows.length > 1 ? " in " + rows.length + " Notenzeilen" : "") + " eingef\xFCgt" + (fresh2 ? ", am Ende " + (fresh2 === 1 ? "kam ein Takt" : "kamen " + fresh2 + " Takte") + " dazu" : "") + ".";
+    setBlock(a, a + n - 1, from, from + rows2.length - 1);
+    return plural(n, "Takt", "Takte") + (rows2.length > 1 ? " in " + rows2.length + " Notenzeilen" : "") + " eingef\xFCgt" + (fresh2 ? ", am Ende " + (fresh2 === 1 ? "kam ein Takt" : "kamen " + fresh2 + " Takte") + " dazu" : "") + ".";
   }
   function pasteAt(fresh2) {
     const c = S.clip && S.clip.bars;
@@ -18637,7 +18805,10 @@ input[type='range'] {
       const e = i && kids(i, "creator").find((x) => x.getAttribute("type") === t);
       return e ? e.textContent.trim() : "";
     };
-    return [w && txt(w, "work-title") || txt(r, "movement-title") || "", c("composer")];
+    return [
+      w && txt(w, "work-title") || txt(r, "movement-title") || creditOf(S.doc, "title"),
+      c("composer") || creditOf(S.doc, "composer")
+    ];
   };
   function meta(title, comp) {
     const r = S.doc.documentElement;
@@ -18667,7 +18838,18 @@ input[type='range'] {
       c.setAttribute("type", "composer");
       i.prepend(c);
     }
-    kids(r, "credit").forEach((e) => e.remove());
+    const now = { title, composer: comp };
+    const keep3 = /* @__PURE__ */ new Set();
+    for (const x of credits(S.doc)) {
+      if (now[x.type]) {
+        const [a, ...more] = kids(x.e, "credit-words");
+        a.textContent = now[x.type];
+        more.forEach((e) => e.remove());
+        now[x.type] = "";
+        keep3.add(x.e);
+      } else if (["subtitle", "arranger", "lyricist", "rights"].includes(x.type)) keep3.add(x.e);
+    }
+    kids(r, "credit").forEach((e) => keep3.has(e) ? 0 : e.remove());
   }
 
   // src/core/backup.js
@@ -18718,6 +18900,7 @@ input[type='range'] {
       try {
         const done = await desktop.keepCopy({ ...entry3, id: c.id });
         c.id = done.id;
+        forgetOld(c);
         result(c, done.time);
       } catch (e) {
         console.error(e);
@@ -18739,6 +18922,7 @@ input[type='range'] {
   }
   function dropKept() {
     if (S.dirty) return;
+    forgetOld(own());
     clearTimeout(timer);
     waiting = 0;
     const c = own();
@@ -18752,6 +18936,10 @@ input[type='range'] {
       });
     }
     showKept();
+  }
+  function forgetOld(c) {
+    if (c.old) localStorage.removeItem("musicscores");
+    c.old = false;
   }
   var inBrowser = () => {
     try {
@@ -18782,14 +18970,15 @@ input[type='range'] {
         name: old.name,
         title: "",
         time: 0,
+        old: !!desktop,
         read: async () => ({ name: old.name, format: old.fmt, data: old.xml, home: null, id: null }),
         drop: async () => localStorage.removeItem("musicscores")
       });
     }
     return list;
   }
-  function adoptCopy({ id, time }) {
-    copy2 = { document: S.docId, id, time, failed: false };
+  function adoptCopy({ id, time, old }) {
+    copy2 = { document: S.docId, id, time, old, failed: false };
   }
   function startBackup() {
     addEventListener("beforeunload", () => {
@@ -19112,7 +19301,7 @@ input[type='range'] {
   function toneContext(all2) {
     const cnt = all2.reduce((a, x) => Math.max(a, x.b + 1), 0);
     const bars = Array.from({ length: cnt }, () => []);
-    const lines = /* @__PURE__ */ new Map();
+    const lines2 = /* @__PURE__ */ new Map();
     all2.forEach((x, i) => {
       x.i = i;
       bars[x.b].push(x);
@@ -19130,13 +19319,13 @@ input[type='range'] {
       return { s, own: own2 };
     });
     for (const x of all2) {
-      let l = lines.get(x.l);
-      if (!l) lines.set(x.l, l = []);
+      let l = lines2.get(x.l);
+      if (!l) lines2.set(x.l, l = []);
       if (!x.h) l.push([x]);
       else l[l.length - 1].push(x);
     }
     const same = /* @__PURE__ */ new Map();
-    for (const [key, l] of lines) {
+    for (const [key, l] of lines2) {
       l.forEach((g, i) => {
         g.forEach((x) => {
           x.g = g;
@@ -19872,7 +20061,9 @@ input[type='range'] {
   __export(note_icons_exports, {
     dotIcon: () => dotIcon,
     noteIcon: () => noteIcon,
-    restIcon: () => restIcon
+    restIcon: () => restIcon,
+    tieIcon: () => tieIcon,
+    tripletIcon: () => tripletIcon
   });
   var head = (filled2) => '<ellipse cx="9" cy="25" rx="5.2" ry="3.7" transform="rotate(-22 9 25)" '.concat(filled2 ? 'fill="currentColor"' : 'fill="none" stroke="currentColor" stroke-width="1.7"', "/>");
   var flag = (y) => '<path d="M13.8 '.concat(y, 'c.6 4.2 6.2 5 4.2 11.4.3-4-2-5.6-4.2-6.6z" fill="currentColor"/>');
@@ -19889,6 +20080,12 @@ input[type='range'] {
   );
   var restIcon = svg(
     '<path d="M9 4l6.5 7.6c-3.4 3-3.4 5.4.8 9.2-4.6-1.5-6.6 1.2-2.6 5.6-6.4-3.2-6-8.2-1.2-7.8L7.4 12.6c3.2-2.6 3.6-5 1.6-8.6z" fill="currentColor"/>'
+  );
+  var tripletIcon = svg(
+    '<path d="M3 13V8h5.5M15.5 8H21v5" fill="none" stroke="currentColor" stroke-width="1.5"/><text x="12" y="13" text-anchor="middle" font-family="Times,serif" font-size="14" font-style="italic" font-weight="bold" fill="currentColor">3</text>' + [4.5, 12, 19.5].map((x) => '<ellipse cx="'.concat(x, '" cy="23.5" rx="3.2" ry="2.4" transform="rotate(-22 ').concat(x, ' 23.5)" fill="currentColor"/>')).join("")
+  );
+  var tieIcon = svg(
+    [5, 17].map((x) => '<ellipse cx="'.concat(x, '" cy="19" rx="4" ry="2.9" transform="rotate(-22 ').concat(x, ' 19)" fill="currentColor"/>')).join("") + '<path d="M8.6 18V3M20.6 18V3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5 24.5c3 5 9 5 12 0-3 3.2-9 3.2-12 0z" fill="currentColor" stroke="currentColor"/>'
   );
 
   // src/ui/controls.js
@@ -19964,6 +20161,8 @@ input[type='range'] {
     });
     $("dot").innerHTML = dotIcon;
     $("rest").innerHTML = restIcon;
+    $("trip").innerHTML = tripletIcon;
+    $("tie").innerHTML = tieIcon;
     $("trip").onclick = guard(tripletNow);
     $("tie").onclick = () => edit(tie);
     document.querySelectorAll("[data-l]").forEach((b) => b.onclick = () => b.dataset.l ? letter(b.dataset.l) : S.input ? enter(null) : edit(del));
@@ -20179,13 +20378,13 @@ input[type='range'] {
     for (const part of parts()) {
       for (const measure of kids(part, "measure")) {
         const { div } = context(measure);
-        const lines = {};
+        const lines2 = {};
         let time = 0;
         for (const child of measure.children) {
           if (child.localName === "backup") time -= +txt(child, "duration");
           else if (child.localName === "forward") time += +txt(child, "duration");
           else if (child.localName === "note") {
-            const row2 = lines[staff(child)] || (lines[staff(child)] = {});
+            const row2 = lines2[staff(child)] || (lines2[staff(child)] = {});
             const line2 = row2[voice(child)] || (row2[voice(child)] = { end: 0 });
             if (!isChord(child)) {
               time += dur(child);
@@ -20195,7 +20394,7 @@ input[type='range'] {
             line2.last = child;
           }
         }
-        for (const row2 of Object.values(lines)) {
+        for (const row2 of Object.values(lines2)) {
           const [first, ...others] = Object.keys(row2).sort((a, b) => a - b).map((name) => row2[name]);
           const missing = Math.max(0, ...others.map((line2) => line2.end)) - first.end;
           if (missing > 0) found2.push({ measure, like: first.first, last: first.last, missing: missing / div, div });
@@ -20373,9 +20572,9 @@ input[type='range'] {
       const row2 = Math.ceil(width / 2);
       const out = new Uint8Array(row2 * height);
       for (let top = 0; top < height; top += 256) {
-        const lines = Math.min(256, height - top);
-        const { data } = paint.getImageData(0, top, width, lines);
-        for (let y = 0; y < lines; y++) {
+        const lines2 = Math.min(256, height - top);
+        const { data } = paint.getImageData(0, top, width, lines2);
+        for (let y = 0; y < lines2; y++) {
           for (let x = 0; x < width; x++) {
             const at = (y * width + x) * 4;
             const gray = Math.round((data[at] * 0.3 + data[at + 1] * 0.59 + data[at + 2] * 0.11) / 17);
@@ -20468,12 +20667,12 @@ input[type='range'] {
   function finishedPdf(data, part) {
     const [title, composer] = META();
     const name = part ? partName(part) : "";
-    const heading = title || base();
-    const plain2 = safe(title || pdfName().replace(/\.pdf$/, ""));
+    const heading2 = title || base();
+    const plain3 = safe(title || pdfName().replace(/\.pdf$/, ""));
     const date = oldDate();
-    const stem = pdfStem(date && !/^\d{4}-\d\d-\d\d(?!\d)/.test(plain2) ? date + " " + plain2 : plain2);
+    const stem = pdfStem(date && !/^\d{4}-\d\d-\d\d(?!\d)/.test(plain3) ? date + " " + plain3 : plain3);
     const known2 = safe(part ? withPart(stem, part) : stem) + ".pdf";
-    return new File([pdfInfo(data, { Title: heading + (name ? " - " + name : ""), Author: composer, Keywords: name })], known2, {
+    return new File([pdfInfo(data, { Title: heading2 + (name ? " - " + name : ""), Author: composer, Keywords: name })], known2, {
       type: "application/pdf"
     });
   }
@@ -20733,9 +20932,9 @@ input[type='range'] {
     );
     adapt("partsDialog", (showParts) => () => {
       showParts();
-      const rows = $("dlg").querySelectorAll("li > span:last-child");
+      const rows2 = $("dlg").querySelectorAll("li > span:last-child");
       parts().forEach((part, i) => {
-        const button = [...rows[i].children].find((child) => child.textContent === "Drucken");
+        const button = [...rows2[i].children].find((child) => child.textContent === "Drucken");
         button.textContent = "PDF";
         button.onclick = () => {
           closeDlg();
@@ -21506,7 +21705,7 @@ input[type='range'] {
 
   // src/alle-module.js
   var all = {};
-  for (const m of [bars_exports, fixes_exports, tone_bar_exports, tone_model_exports, tones_exports, backup_exports, libraries_exports, ports_exports, state_exports, undo_exports, breaks_exports2, clipboard_exports, directions_exports, drums_exports, goto_exports, groups_exports, instruments_exports, lyrics_exports, measures_exports, moving_exports, note_signs_exports, notes_exports, on_page_exports, passage_exports, rehearsal_exports, repeats_exports, rescore_plan_exports, rescore_exports, selection_exports, signs_exports, transpose_exports, voices_exports, desktop_exports, inbox_exports, library_exports, output_exports, pdfinfo_exports, reading_exports, keys_exports, normalise_exports, parts_exports, pitch_exports, ranges_exports, rhythm_exports, tuning_exports, xml_exports, compare_exports, pdfscan_exports, photo_exports, scan_exports, check_bar_exports, command_box_exports, command_words_exports, controls_exports, dialogs_exports, entry_dialogs_exports, input_bar_exports, keyboard_exports, menus_exports, new_score_exports, note_icons_exports, platform_exports, pointer_exports, rescore_dialog_exports, start_exports, breaks_exports, concert_exports, finish_exports, incipit_exports, layout_exports, pages_exports, paper_exports, playback_exports, section_exports, spacing_exports, backup_exports2, device_exports, gestures_exports, handover_exports, limits_exports, menus_exports2, mobilescan_exports, offline_exports, pieces_exports, share_exports, start_exports2, touch_bar_exports, zoom_exports]) {
+  for (const m of [bars_exports, fixes_exports, tone_bar_exports, tone_model_exports, tones_exports, backup_exports, libraries_exports, ports_exports, state_exports, undo_exports, breaks_exports2, clipboard_exports, directions_exports, drums_exports, goto_exports, groups_exports, instruments_exports, lyrics_exports, measures_exports, moving_exports, note_signs_exports, notes_exports, on_page_exports, passage_exports, rehearsal_exports, repeats_exports, rescore_plan_exports, rescore_exports, selection_exports, signs_exports, transpose_exports, voices_exports, desktop_exports, inbox_exports, library_exports, output_exports, pdfinfo_exports, reading_exports, credits_exports, keys_exports, normalise_exports, parts_exports, pitch_exports, ranges_exports, rhythm_exports, tuning_exports, xml_exports, compare_exports, pdfscan_exports, photo_exports, scan_exports, check_bar_exports, command_box_exports, command_words_exports, controls_exports, dialogs_exports, entry_dialogs_exports, input_bar_exports, keyboard_exports, menus_exports, new_score_exports, note_icons_exports, platform_exports, pointer_exports, rescore_dialog_exports, start_exports, breaks_exports, concert_exports, finish_exports, heading_exports, incipit_exports, layout_exports, pages_exports, paper_exports, playback_exports, section_exports, spacing_exports, backup_exports2, device_exports, gestures_exports, handover_exports, limits_exports, menus_exports2, mobilescan_exports, offline_exports, pieces_exports, share_exports, start_exports2, touch_bar_exports, zoom_exports]) {
     for (const name of Object.keys(m)) {
       if (name in all) throw new Error("Name doppelt vergeben: " + name);
       Object.defineProperty(all, name, { get: () => m[name], enumerable: true, configurable: true });
