@@ -332,6 +332,24 @@ main {
 .page g.note rect {
   pointer-events: all;
 }
+/* Rahmen um die Auswahl; bei der Noteneingabe kräftiger, dazu ein farbiger Rand um das Blatt */
+.frame {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px solid var(--sel);
+  border-radius: 5px;
+  background: rgba(11, 103, 194, 0.07);
+  pointer-events: none;
+}
+body.input .frame {
+  border-width: 2.5px;
+}
+body.input .page {
+  outline: 2px solid var(--sel);
+}
+body.pull .frame {
+  display: none;
+}
 body.pull,
 body.pull .page * {
   cursor: grabbing !important;
@@ -918,7 +936,8 @@ iframe {
   header,
   footer,
   #shade,
-  .hint {
+  .hint,
+  .frame {
     display: none !important;
   }
   body,
@@ -933,6 +952,7 @@ iframe {
   }
   .page {
     margin: 0;
+    outline: 0 !important;
     box-shadow: none;
     page-break-after: always;
     break-after: page;
@@ -2719,6 +2739,7 @@ input[type='range'] {
     partName: () => partName,
     parts: () => parts,
     scorePart: () => scorePart,
+    soloPart: () => soloPart,
     staves: () => staves
   });
 
@@ -4278,7 +4299,8 @@ input[type='range'] {
     forVerovio: () => forVerovio,
     layout: () => layout,
     load: () => load,
-    smaller: () => smaller
+    smaller: () => smaller,
+    unnamed: () => unnamed
   });
 
   // src/music/keys.js
@@ -4457,6 +4479,7 @@ input[type='range'] {
     filled: () => filled,
     fmt: () => fmt,
     limit: () => limit,
+    margin: () => margin,
     paper: () => paper,
     readFmt: () => readFmt,
     setPaper: () => setPaper,
@@ -5074,6 +5097,7 @@ input[type='range'] {
   // src/view/heading.js
   var heading_exports = {};
   __export(heading_exports, {
+    cornerSvg: () => cornerSvg,
     headRoom: () => headRoom,
     headSvg: () => headSvg,
     heading: () => heading,
@@ -5116,7 +5140,8 @@ input[type='range'] {
   var LINE = 38;
   var STEP2 = 46;
   var UNDER = 58;
-  var ABOVE = 95;
+  var LABEL = 38;
+  var ABOVE = 84;
   var BELOW = 105;
   var TIGHT = { size: 47, above: 32, below: 24 };
   var plain = (s) => s.replace(/\s+/g, " ").trim().toLowerCase();
@@ -5136,14 +5161,29 @@ input[type='range'] {
     }
     return out;
   }
+  var cornerText = () => {
+    const p = S.only ? parts().find((x) => x.getAttribute("id") === S.only) : soloPart();
+    const sounding2 = !S.only && S.concert && transposing();
+    const name = p ? S.only ? partName(p) : (txt(scorePart(p), "part-name") || "").trim() : "";
+    return name ? name + (sounding2 ? " (klingend)" : "") : sounding2 ? "Klingend" : "";
+  };
+  function cornerSvg(box, label) {
+    const t = label || cornerText();
+    if (!t) return "";
+    const k = S.headScale || 1;
+    const y = Math.round(box[2] + (tight() ? -5 : LABEL * k));
+    const own2 = t !== "Klingend";
+    const style = "font:".concat(own2 ? "bold" : "italic", " ").concat(Math.round((own2 ? 50 : 36) * k), "px ").concat(FONT);
+    return "<text ".concat(own2 ? 'class="part-title" ' : "", 'x="').concat(box[2], '" y="').concat(y, '" fill="#000" style="').concat(style, '">').concat(esc(t), "</text>");
+  }
   var tight = () => !!S.headKey && S.tight === S.headKey;
   var rows = (h2) => Math.max(h2.subs.length, h2.left.length, h2.right.length);
   function headRoom() {
     const h2 = heading();
     const n = h2.title.length;
     const r = rows(h2);
-    if (!n && !r) return 0;
     const k = S.headScale || 1;
+    if (!n && !r) return cornerText() ? Math.round((LABEL + 50) * k) : 0;
     if (tight()) return Math.round((TIGHT.above + TIGHT.below) * k);
     return Math.round((ABOVE + Math.max(0, n - 1) * TITLE * 1.15 + (n && r ? UNDER : 0) + Math.max(0, r - 1) * STEP2 + BELOW) * k);
   }
@@ -5179,7 +5219,7 @@ input[type='range'] {
     });
     return out && '<g class="pgHead">'.concat(out, "</g>");
   }
-  var pageNo = (n, box) => '<text class="page-no" x="'.concat(box[0] / 2, '" y="').concat(box[2] - 8, '" text-anchor="middle" fill="#000" style="font:').concat(Math.round(32 * (S.headScale || 1)), "px ").concat(FONT, '">\u2013 ').concat(n, " \u2013</text>");
+  var pageNo = (n, box) => '<text class="page-no" x="'.concat(box[0] / 2, '" y="').concat(box[2] - Math.round(26 * (S.headScale || 1)), '" text-anchor="middle" fill="#000" style="font:').concat(Math.round(32 * (S.headScale || 1)), "px ").concat(FONT, '">\u2013 ').concat(n, " \u2013</text>");
 
   // src/view/section.js
   var noteTag = /<g [^>]*class="(?:note|rest|mRest)\b[^>]*>/g;
@@ -5583,6 +5623,7 @@ input[type='range'] {
       if (a) q.firstElementChild.prepend(standing(p, a, q.firstElementChild));
     }
     const x = S.concert && transposing() ? concertDoc(d) : d;
+    if (soloPart()) unnamed(x);
     dropPrints(x);
     earlyStops(x).forEach(([e, p]) => {
       const z = kids(p, "barline").find((z2) => z2.getAttribute("location") !== "left" && !z2.nextElementSibling);
@@ -5731,7 +5772,12 @@ input[type='range'] {
   }
 
   // src/view/paper.js
-  var PAPER = { A3: [2970, 4200, 120], A4: [2100, 2970, 100], A5: [1480, 2100, 80] };
+  var PAPER = { A3: [2970, 4200, 180], A4: [2100, 2970, 150], A5: [1480, 2100, 120] };
+  var OLD = { A3: 120, A4: 100, A5: 80 };
+  var margin = () => {
+    const s = !S.trial && satzOf(S.only);
+    return s ? s.margin || OLD[fmt().p] : PAPER[fmt().p][2];
+  };
   var newFmt = () => ({ score: { p: "A4", land: false, size: 0 }, part: { p: "A4", land: false, size: 0 } });
   var fmt = () => S.fmt[S.only ? "part" : "score"];
   var paper = (f) => {
@@ -5961,8 +6007,8 @@ input[type='range'] {
     if (!S.doc) return null;
     const x = satzPis().find((c) => c.data.split(" ")[1] === (pid || "partitur"));
     if (!x) return null;
-    const [, , size, gap] = x.data.split(" ");
-    return { size: +size || 100, gap: +gap || 12 };
+    const [, , size, gap, margin2] = x.data.split(" ");
+    return { size: +size || 100, gap: +gap || 12, ...+margin2 ? { margin: +margin2 } : {} };
   }
   function silences(p) {
     const ms = kids(p, "measure");
@@ -6187,7 +6233,7 @@ input[type='range'] {
     return br;
   };
   async function plan(pid, o) {
-    const solo2 = !pid && parts().length === 1 && staves(parts()[0]) === 1;
+    const solo2 = !pid && !!soloPart();
     const one = pid || solo2;
     const shown2 = S.laid && S.laid.doc === S.doc && S.laid.only === pid && !S.trial && !S.sheets && !S.unchecked && S.laid.key === S.fitKey;
     S.trial = null;
@@ -6304,7 +6350,7 @@ input[type='range'] {
       if (S.pages < best.pages) best = { br, satz: S.trial.satz, rows: rows2, pages: S.pages, planned: S.pages };
     }
     const turns = best.rows.filter((r, k) => k && r.page !== best.rows[k - 1].page).map((r) => ({ i: r.i, page: r.page - 1, sec: (y.bars[y.at.get(r.i)] || {}).quiet || 0 }));
-    return { pid, was, from, turns, ...best };
+    return { pid, was, from, turns, margin: m0, ...best };
   }
   function unplan(pid) {
     const kind = pid ? "stimme" : "partitur";
@@ -6332,7 +6378,10 @@ input[type='range'] {
     const kind = r.pid ? "stimme" : "partitur";
     const root = S.doc.documentElement;
     root.insertBefore(
-      S.doc.createProcessingInstruction(PI, "satz " + (r.pid || "partitur") + " " + r.satz.size + " " + r.satz.gap),
+      S.doc.createProcessingInstruction(
+        PI,
+        "satz " + (r.pid || "partitur") + " " + [r.satz.size, r.satz.gap, r.margin].filter(Boolean).join(" ")
+      ),
       root.firstChild
     );
     for (const p of parts()) {
@@ -7072,16 +7121,15 @@ input[type='range'] {
     return null;
   }
   function unnamed(d) {
-    if (d !== S.doc) {
-      d.querySelectorAll("part-list > score-part").forEach((s) => {
-        ["part-name", "part-abbreviation"].forEach(
-          (n) => kids(s, n).forEach((e) => {
-            e.textContent = "";
-          })
-        );
-        ["part-name-display", "part-abbreviation-display"].forEach((n) => kids(s, n).forEach((e) => e.remove()));
-      });
-    }
+    if (d === S.doc) d = d.cloneNode(true);
+    d.querySelectorAll("part-list > score-part").forEach((s) => {
+      ["part-name", "part-abbreviation"].forEach(
+        (n) => kids(s, n).forEach((e) => {
+          e.textContent = "";
+        })
+      );
+      ["part-name-display", "part-abbreviation-display"].forEach((n) => kids(s, n).forEach((e) => e.remove()));
+    });
     return d;
   }
   function load() {
@@ -7105,12 +7153,13 @@ input[type='range'] {
     let ms = 0;
     const lines2 = S.doc ? (S.only ? parts().filter((p) => p.getAttribute("id") === S.only) : parts()).reduce((a, p) => a + staves(p), 0) : 0;
     S.headScale = Math.max(1 / want, Math.min(4, lines2 * 150 / (h2 * 0.93)));
-    S.headKey = satz && !S.trial ? [S.only, F.p, F.land, lines2, satz.size, satz.gap].join() : "";
+    S.headKey = satz && !S.trial ? [S.only, F.p, F.land, lines2, satz.size, satz.gap, satz.margin].join() : "";
     const keyNow = () => [
       S.only,
       F.p,
       F.land,
       F.size,
+      margin(),
       lines2,
       ...satz ? [satz.size, satz.gap] : [],
       S.doc ? headRoom() : 0,
@@ -7123,7 +7172,7 @@ input[type='range'] {
       sc2 = Math.round(sc2 * 1e4) / 1e4;
       const W = Math.round(w / sc2);
       const H = Math.round(h2 / sc2);
-      const M = Math.min(500, Math.round(PAPER[F.p][2] / sc2));
+      const M = Math.min(500, Math.round(margin() / sc2));
       S.fit = sc2;
       S.svg = {};
       S.box = [W, H, M];
@@ -7149,7 +7198,7 @@ input[type='range'] {
         else S.tk.redoLayout();
       } else if (S.doc) {
         again = layout(
-          S.only ? unnamed(viewDoc(S.only, S.multi)) : viewDoc(null),
+          S.only ? unnamed(viewDoc(S.only, S.multi)) : soloPart() ? unnamed(viewDoc(null)) : viewDoc(null),
           S.trial ? S.trial.br : breaksOf(S.only),
           H,
           M,
@@ -7401,25 +7450,68 @@ input[type='range'] {
     return out;
   }
 
+  // src/view/frames.js
+  var frames_exports = {};
+  __export(frames_exports, {
+    frames: () => frames
+  });
+  var AIR = 4;
+  var MUSIC = ".note,.rest,.mRest,.multiRest,.chord,.space";
+  function frames(sel, bars) {
+    document.querySelectorAll(".page > .frame").forEach((e) => e.remove());
+    const rows2 = /* @__PURE__ */ new Map();
+    for (const g of sel) {
+      const page2 = g.closest(".page");
+      if (!page2) continue;
+      const staff2 = g.matches(MUSIC) ? g.closest("g.staff") : null;
+      const system = staff2 && staff2.closest("g.system");
+      const no = staff2 && !bars ? [...staff2.parentNode.children].filter((e) => e.classList.contains("staff")).indexOf(staff2) : 0;
+      const row2 = system || g;
+      if (!rows2.has(row2)) rows2.set(row2, /* @__PURE__ */ new Map());
+      const list = rows2.get(row2);
+      const own2 = g.getBoundingClientRect();
+      const boxes = [own2];
+      const lines2 = staff2 ? [...staff2.children].filter((e) => e.localName === "path").slice(0, 5) : [];
+      if (lines2.length) {
+        const a = lines2[0].getBoundingClientRect();
+        const b = lines2[lines2.length - 1].getBoundingClientRect();
+        const { left, right } = bars ? a : own2;
+        boxes.push({ left, right, top: a.top, bottom: b.bottom });
+      }
+      const old = list.get(no);
+      if (old) boxes.push(old);
+      list.set(no, {
+        page: page2,
+        left: Math.min(...boxes.map((r) => r.left)),
+        right: Math.max(...boxes.map((r) => r.right)),
+        top: Math.min(...boxes.map((r) => r.top)),
+        bottom: Math.max(...boxes.map((r) => r.bottom))
+      });
+    }
+    for (const list of rows2.values()) {
+      for (const r of list.values()) {
+        const R = r.page.getBoundingClientRect();
+        if (!R.width || !(r.right > r.left)) continue;
+        const e = document.createElement("div");
+        e.className = "frame";
+        const part = (v, all2) => v / all2 * 100 + "%";
+        e.style.left = part(r.left - AIR - R.left, R.width);
+        e.style.top = part(r.top - AIR - R.top, R.height);
+        e.style.width = part(r.right - r.left + 2 * AIR, R.width);
+        e.style.height = part(r.bottom - r.top + 2 * AIR, R.height);
+        r.page.append(e);
+      }
+    }
+  }
+
   // src/view/pages.js
   function page(i, label) {
-    let svg2 = svgOf(i);
+    const svg2 = svgOf(i);
     if (!S.doc) return svg2;
     const box = sheetBox(i);
     const end = (x) => svg2.replace(/<\/svg>\s*$/, () => x + "</svg>");
     if (i !== 1) return end(pageNo(i, box));
-    svg2 = end(headSvg(box));
-    const add = (t, a) => {
-      if (!t) return;
-      const e = document.createElement("i");
-      e.textContent = t;
-      svg2 = end("<text " + a + ' fill="#000">' + e.innerHTML + "</text>");
-    };
-    if (!label && S.concert && transposing()) {
-      add("Klingend", 'x="' + box[2] + '" y="' + (box[2] - 5) + '" style="font:italic 36px Times,serif"');
-    }
-    add(label, 'class="part-title" x="' + box[2] + '" y="' + (box[2] - 5) + '" style="font:bold 52px Times,serif"');
-    return svg2;
+    return end(headSvg(box) + cornerSvg(box, label));
   }
   function draw() {
     const box = $("pages");
@@ -7575,26 +7667,37 @@ input[type='range'] {
   }
   function mark() {
     document.querySelectorAll(".page g.sel,.page g.last").forEach((g) => g.classList.remove("sel", "last"));
+    const chosen = [];
     const on = (id, c) => {
       const g = id && elOf(id);
-      if (g) g.classList.add(c);
+      if (!g) return;
+      g.classList.add(c);
+      if (c === "sel") chosen.push(g);
     };
     if (S.input) on(S.last, "last");
     if (S.sign) {
       if (S.sign.id) {
         const i = CSS.escape(S.sign.id);
-        document.querySelectorAll('.page g[id="' + i + '"],.page g.id-' + i).forEach((g) => g.classList.add("sel"));
-      } else S.sign.g.classList.add("sel");
+        document.querySelectorAll('.page g[id="' + i + '"],.page g.id-' + i).forEach((g) => {
+          g.classList.add("sel");
+          chosen.push(g);
+        });
+      } else {
+        S.sign.g.classList.add("sel");
+        chosen.push(S.sign.g);
+      }
     }
     const k = block();
     if (k) {
       k.rows.forEach(
         (r) => kids(r.p, "measure").slice(k.a, k.b + 1).forEach((m) => rowNotes(m, r.st).forEach((n) => on(n.getAttribute("id"), "sel")))
       );
+      frames(chosen, true);
       return;
     }
     if (S.sel2) [].concat(...range().map(group)).forEach((n) => on(n.getAttribute("id"), "sel"));
     else on(S.sel, "sel");
+    frames(chosen);
   }
   function show(id) {
     const n = pageOf(id);
@@ -14581,13 +14684,10 @@ input[type='range'] {
       D.meta();
       return true;
     }
-    if (S.only && e.target.closest(".part-title")) {
+    if (e.target.closest(".part-title")) {
       select(
         kid(
-          kids(
-            parts().find((p) => p.getAttribute("id") === S.only),
-            "measure"
-          ).find((m) => kid(m, "note")),
+          kids(soloPart() || parts().find((p) => p.getAttribute("id") === S.only), "measure").find((m) => kid(m, "note")),
           "note"
         ).getAttribute("id")
       );
@@ -18236,6 +18336,7 @@ input[type='range'] {
     return i && txt(i, "part-name") || "Zeile " + (parts().indexOf(p) + 1);
   };
   var staves = (p) => Math.max(1, ...[...p.querySelectorAll("attributes > staves")].map((e) => +e.textContent));
+  var soloPart = () => parts().length === 1 && staves(parts()[0]) === 1 ? parts()[0] : null;
   function clefBase(m, st) {
     let c = null;
     for (const x of kids(m.parentNode, "measure")) {
@@ -21705,7 +21806,7 @@ input[type='range'] {
 
   // src/alle-module.js
   var all = {};
-  for (const m of [bars_exports, fixes_exports, tone_bar_exports, tone_model_exports, tones_exports, backup_exports, libraries_exports, ports_exports, state_exports, undo_exports, breaks_exports2, clipboard_exports, directions_exports, drums_exports, goto_exports, groups_exports, instruments_exports, lyrics_exports, measures_exports, moving_exports, note_signs_exports, notes_exports, on_page_exports, passage_exports, rehearsal_exports, repeats_exports, rescore_plan_exports, rescore_exports, selection_exports, signs_exports, transpose_exports, voices_exports, desktop_exports, inbox_exports, library_exports, output_exports, pdfinfo_exports, reading_exports, credits_exports, keys_exports, normalise_exports, parts_exports, pitch_exports, ranges_exports, rhythm_exports, tuning_exports, xml_exports, compare_exports, pdfscan_exports, photo_exports, scan_exports, check_bar_exports, command_box_exports, command_words_exports, controls_exports, dialogs_exports, entry_dialogs_exports, input_bar_exports, keyboard_exports, menus_exports, new_score_exports, note_icons_exports, platform_exports, pointer_exports, rescore_dialog_exports, start_exports, breaks_exports, concert_exports, finish_exports, heading_exports, incipit_exports, layout_exports, pages_exports, paper_exports, playback_exports, section_exports, spacing_exports, backup_exports2, device_exports, gestures_exports, handover_exports, limits_exports, menus_exports2, mobilescan_exports, offline_exports, pieces_exports, share_exports, start_exports2, touch_bar_exports, zoom_exports]) {
+  for (const m of [bars_exports, fixes_exports, tone_bar_exports, tone_model_exports, tones_exports, backup_exports, libraries_exports, ports_exports, state_exports, undo_exports, breaks_exports2, clipboard_exports, directions_exports, drums_exports, goto_exports, groups_exports, instruments_exports, lyrics_exports, measures_exports, moving_exports, note_signs_exports, notes_exports, on_page_exports, passage_exports, rehearsal_exports, repeats_exports, rescore_plan_exports, rescore_exports, selection_exports, signs_exports, transpose_exports, voices_exports, desktop_exports, inbox_exports, library_exports, output_exports, pdfinfo_exports, reading_exports, credits_exports, keys_exports, normalise_exports, parts_exports, pitch_exports, ranges_exports, rhythm_exports, tuning_exports, xml_exports, compare_exports, pdfscan_exports, photo_exports, scan_exports, check_bar_exports, command_box_exports, command_words_exports, controls_exports, dialogs_exports, entry_dialogs_exports, input_bar_exports, keyboard_exports, menus_exports, new_score_exports, note_icons_exports, platform_exports, pointer_exports, rescore_dialog_exports, start_exports, breaks_exports, concert_exports, finish_exports, frames_exports, heading_exports, incipit_exports, layout_exports, pages_exports, paper_exports, playback_exports, section_exports, spacing_exports, backup_exports2, device_exports, gestures_exports, handover_exports, limits_exports, menus_exports2, mobilescan_exports, offline_exports, pieces_exports, share_exports, start_exports2, touch_bar_exports, zoom_exports]) {
     for (const name of Object.keys(m)) {
       if (name in all) throw new Error("Name doppelt vergeben: " + name);
       Object.defineProperty(all, name, { get: () => m[name], enumerable: true, configurable: true });
